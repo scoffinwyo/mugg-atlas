@@ -5,7 +5,7 @@ import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend, originLabel } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
@@ -195,12 +195,27 @@ function countryPicker(values, onChange) {
 }
 
 /* ---------- views ---------- */
+const TILE_HUES = ['#9fb48a', '#cf8a6a', '#d4b062', '#86a3b8', '#a98aa3', '#7fb0a2', '#d9c39a', '#c9908f', '#a3a35f', '#9a98c0'];
+const BLEND_TILE = '#7d8a7a', UNKNOWN_TILE = '#4f4a45';
+let armedTile = null; // a tile opens its bag on the second tap; the first tap shows the tooltip
+document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-open]')) armedTile = null; });
+
 async function homeView() {
   renderTabs('home');
-  const bags = await getAllBags();
+  document.body.classList.add('sticky-save');
+  const bags = (await getAllBags()).sort((a, b) => a.created - b.created);
   const finished = bags.filter((b) => b.finished).length;
-  const countries = new Set(bags.flatMap((b) => b.origins || []));
+  const single = bags.filter((b) => (b.origins || []).length === 1); // blends count as bags, not toward countries
+  const countries = new Set(single.map((b) => b.origins[0]));
   const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean));
+  const tally = (arr) => { const m = new Map(); arr.forEach((x) => m.set(x, (m.get(x) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])); };
+  const byOrigin = tally(single.map((b) => b.origins[0]));
+  const topFlavor = tally(bags.flatMap((b) => b.flavors || []))[0];
+  const rated = bags.filter((b) => b.rating);
+  const avg = rated.length ? (rated.reduce((t, b) => t + b.rating, 0) / rated.length).toFixed(1) : null;
+  const hue = new Map(byOrigin.map(([o], i) => [o, TILE_HUES[i % TILE_HUES.length]]));
+  const colorOf = (b) => ((b.origins || []).length > 1 ? BLEND_TILE : (b.origins || []).length === 1 ? hue.get(b.origins[0]) : UNKNOWN_TILE);
+
   const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
   const mix = processMix(bags);
   const monthsEl = h('div'), stripEl = h('div'), gridEl = h('div');
@@ -216,20 +231,60 @@ async function homeView() {
   const card = (title, note, ...kids) => h('section', { class: 'card vcard' }, h('h3', {}, title), note ? h('p', { class: 'muted hint vnote' }, note) : null, ...kids);
   const raw = (html) => { const d = h('div'); d.innerHTML = html; return d; };
 
+  /* hero: count, summary line, one tile per bag */
+  const num = h('div', { class: 'hero-n' }, String(finished));
+  if (finished > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const t0 = performance.now();
+    const step = (t) => { const k = Math.min(1, (t - t0) / 800); num.textContent = String(Math.round(finished * (1 - (1 - k) ** 3))); if (k < 1 && num.isConnected) requestAnimationFrame(step); };
+    num.textContent = '0'; requestAnimationFrame(step);
+  }
+  const rating = (b) => (b.rating ? `${b.rating} of 5` : 'Not rated yet');
+  const tiles = bags.map((b) => h('button', {
+    type: 'button', class: 'btile', 'data-open': b.id, style: `background:${colorOf(b)}`,
+    'data-tip': `${bagTitle(b)} · ${[b.roaster, (b.origins || []).join(', ') || 'Origin unknown'].filter(Boolean).join(' · ')} · ${rating(b)}`,
+    'aria-label': `${bagTitle(b)}, ${b.roaster || 'roaster unknown'}, ${(b.origins || []).join(' and ') || 'origin unknown'}, ${rating(b)}. Tap twice to open.`,
+    onClick: () => { if (armedTile === b.id) { armedTile = null; go(`#/bag/${b.id}`); } else armedTile = b.id; }
+  }));
+  const nextTile = h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add the next bag' });
+  const legendItems = byOrigin.slice(0, 5).map(([o]) => h('span', {}, h('i', { style: `background:${hue.get(o)}` }), originLabel(o)));
+  if (byOrigin.length > 5) legendItems.push(h('span', { class: 'muted' }, `+ ${byOrigin.length - 5} more`));
+  if (bags.some((b) => (b.origins || []).length > 1)) legendItems.push(h('span', {}, h('i', { style: `background:${BLEND_TILE}` }), 'Blend'));
+  if (bags.some((b) => !(b.origins || []).length)) legendItems.push(h('span', {}, h('i', { style: `background:${UNKNOWN_TILE}` }), 'Unknown'));
+
+  const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
+    num, h('div', { class: 'hero-l' }, bags.length ? 'bags finished' : 'Snap your first bag'),
+    bags.length ? h('p', { class: 'hero-sub' }, `${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} · ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
+    h('div', { class: 'btiles' }, tiles, nextTile),
+    legendItems.length ? h('div', { class: 'hero-legend' }, legendItems) : null);
+
+  /* 2 x 2 stat tiles: the first tap explains, a second tap opens where it leads */
+  const stat = (label, value, explain, to) => h('button', {
+    type: 'button', class: 'stat', 'data-tip': explain, 'data-open': label,
+    onClick: () => { if (to && armedTile === label) { armedTile = null; go(to); } else armedTile = to ? label : null; }
+  }, h('b', {}, value), h('span', {}, label));
+  const stats = h('div', { class: 'stats stats2' },
+    stat('Countries', countries.size, 'Different countries your single-origin bags come from. Blends are left out.', '#/map'),
+    stat('Top origin', byOrigin[0] ? originLabel(byOrigin[0][0]) : '–', byOrigin[0] ? `${originLabel(byOrigin[0][0])} is on ${byOrigin[0][1]} of your bags.` : 'Your most common origin shows up here.'),
+    stat('Top flavor', topFlavor ? topFlavor[0] : '–', topFlavor ? `${topFlavor[0]} is noted on ${topFlavor[1]} bag${topFlavor[1] === 1 ? '' : 's'}.` : 'Add tasting notes to see this.'),
+    stat('Average rating', avg ?? '–', 'Average of your rated bags. Bags with no rating are left out.'));
+
+  const latest = bags.length ? [...bags].sort((a, b) => b.created - a.created)[0] : null;
+  const latestCard = latest ? h('a', { class: 'card latest', href: `#/bag/${latest.id}` },
+    h('img', { src: urlFor(latest.photos?.front), alt: '' }),
+    h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest bag'), h('div', { style: 'font-weight:600;font-size:17px' }, bagTitle(latest), sampleTag(latest)),
+      h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
+
   view.replaceChildren(
-    h('h1', {}, 'Mugg Coffee Atlas'),
-    h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px' }, '＋ Add a bag'),
-    h('h2', {}, 'At a glance'),
-    h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('b', {}, finished), h('span', {}, 'bags finished')),
-      h('div', { class: 'stat' }, h('b', {}, countries.size), h('span', {}, 'countries')),
-      h('div', { class: 'stat' }, h('b', {}, roasters.size), h('span', {}, 'roasters'))),
+    hero,
     bags.length ? [
+      stats,
+      latestCard,
       card('Bags per Month', 'The last 12 months, split by process', monthsEl, raw(processLegend())),
       mix ? card('Process Mix', 'How the shelf splits across every bag', raw(mix)) : null,
       card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl),
       card('Origin and Flavor', 'Which tasting notes show up in which origins', gridEl)
-    ] : h('div', { class: 'empty' }, 'No bags yet. Tap “Add a bag” to start your collection.')
+    ] : null,
+    h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a bag'))
   );
 }
 
