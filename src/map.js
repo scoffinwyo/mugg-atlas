@@ -1,0 +1,255 @@
+// One world map (Natural Earth projection) showing the coffee belt. Pure functions: data in, SVG string out.
+import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
+import { geoCylindricalEqualArea } from 'd3-geo-projection';
+import { canonicalCountry, COUNTRY_LIST } from './countries.js';
+
+export const CREDIT = 'Made with Natural Earth';
+const TROPIC = 23.4366;
+
+// Saved origins already use Natural Earth spellings. Hawaii is its own shape (cut out of the US polygon).
+export const neName = (c) => (c === 'United States (Hawaii)' ? 'Hawaii' : canonicalCountry(c) || c);
+
+// Coffee-growing countries (from the same Natural Earth-based list that feeds the origin picker).
+const GROWING = new Set(COUNTRY_LIST.filter((x) => x.c).map((x) => neName(x.n)));
+
+// The world, then a zoom for each growing region. Same map and projection, just closer.
+export const VIEWS = [
+  { id: 'world', title: 'The Coffee Belt', chip: 'World', sub: '', extent: [-180, -56, 180, 74],
+    projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
+  { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], hawaiiInset: true,
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
+  { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38],
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]), centerLon: 21 },
+  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 36],
+    projLabel: 'Cylindrical equal-area', make: () => geoCylindricalEqualArea().parallel(10).rotate([-113, 0]), centerLon: 113 }
+];
+
+// Sequential classes, ColorBrewer logic: light = few bags, dark = many. Colours live in CSS (.k0..k4).
+export const classFor = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4);
+export const LEGEND = [['1', 1], ['2 to 3', 2], ['4 to 6', 3], ['7 or more', 4]];
+
+const HI = { w: -161, e: -154, s: 18, n: 23 };
+/** Drops Antarctica and splits Hawaii out of the US polygon so Hawaii bags never shade the mainland. */
+export function prepareFeatures(features) {
+  const out = [];
+  for (const f of features) {
+    if (f.properties.ADM0_A3 === 'ATA') continue;
+    if (f.properties.ADM0_A3 === 'USA' && f.geometry.type === 'MultiPolygon') {
+      const main = [], hi = [];
+      for (const coords of f.geometry.coordinates) {
+        const [lon, lat] = geoCentroid({ type: 'Polygon', coordinates: coords });
+        (lon > HI.w && lon < HI.e && lat > HI.s && lat < HI.n ? hi : main).push(coords);
+      }
+      out.push({ ...f, geometry: { type: 'MultiPolygon', coordinates: main } });
+      if (hi.length) out.push({ type: 'Feature', properties: { NAME_EN: 'Hawaii', ADM0_A3: 'HWI', CONTINENT: 'Oceania' }, geometry: { type: 'MultiPolygon', coordinates: hi } });
+      continue;
+    }
+    out.push(f);
+  }
+  return out;
+}
+
+function extentPoints([w, s, e, n]) {
+  const pts = [], steps = 12;
+  for (let i = 0; i <= steps; i++) {
+    const x = w + ((e - w) * i) / steps, y = s + ((n - s) * i) / steps;
+    pts.push([x, s], [x, n], [w, y], [e, y]);
+  }
+  return { type: 'MultiPoint', coordinates: pts };
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Places that are not countries (set in italics on the map so they read as a different kind of thing).
+const NOT_COUNTRY = new Set(['Hawaii']);
+const shortName = (n) => ({ 'Democratic Republic of the Congo': 'DR Congo', "People's Republic of China": 'China', 'Republic of the Congo': 'Congo' }[n] || n);
+
+// Visual centre: centroid of the feature's largest polygon, so islands don't drag the label off.
+function labelPoint(feature, path) {
+  const g = feature.geometry;
+  if (g.type === 'Polygon') return path.centroid(feature);
+  let best = null, bestA = -1;
+  for (const coords of g.coordinates) {
+    const poly = { type: 'Feature', geometry: { type: 'Polygon', coordinates: coords }, properties: {} };
+    const a = path.area(poly);
+    if (a > bestA) { bestA = a; best = poly; }
+  }
+  return best ? path.centroid(best) : path.centroid(feature);
+}
+
+/** counts: Map<Natural Earth name, bags>. Returns { svg, width, height }. */
+export function renderMap(view, features, counts, width = 360, maxHeight = 600) {
+  const pts = extentPoints(view.extent);
+  const aspect = (() => {
+    const b = geoPath(view.make().fitWidth(1000, pts)).bounds(pts);
+    return (b[1][1] - b[0][1]) / (b[1][0] - b[0][0]);
+  })();
+  const height = Math.round(Math.min(Math.max(width * aspect, 120), width * 1.15, maxHeight));
+  const pad = 6;
+  const proj = view.make().fitExtent([[pad, pad], [width - pad, height - pad]], pts).clipExtent([[0, 0], [width, height]]);
+  const path = geoPath(proj);
+
+  // The coffee belt is the band between the tropics. Natural Earth's parallels are straight, so the world view uses a plain
+  // rectangle; the regional projections curve the tropics, so the band is a real spherical polygon projected with them.
+  let bandD = '';
+  const yN = proj([0, TROPIC])?.[1], yS = proj([0, -TROPIC])?.[1];
+  if (view.id === 'world') {
+    const top = Math.max(0, Math.min(yN, yS)), bot = Math.min(height, Math.max(yN, yS));
+    bandD = bot > top ? `M0 ${top.toFixed(1)}H${width}V${bot.toFixed(1)}H0Z` : '';
+  } else {
+    const c = view.centerLon, lo = Math.max(view.extent[0] - 20, c - 80), hi = Math.min(view.extent[2] + 20, c + 80);
+    const north = [], south = [];
+    for (let lon = lo; lon <= hi; lon += 1) { north.push([lon, TROPIC]); south.push([lon, -TROPIC]); }
+    bandD = path({ type: 'Polygon', coordinates: [[...north, ...south.reverse(), north[0]]] }) || '';
+  }
+  const belt = bandD ? `<path class="belt" d="${bandD}"/>` : '';
+  // everything outside the belt is faded back so the coffee region is the clearest part of the map
+  const fades = `<path class="fade" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z ${bandD}"/>`;
+
+  let paths = '', bagPaths = '';
+  const withBags = [];
+  for (const f of features) {
+    const name = f.properties.NAME_EN, n = counts.get(name) || 0;
+    const d = path(f);
+    if (!d) continue;
+    const k = classFor(n);
+    const grow = !n && GROWING.has(name);
+        const el = `<path d="${d}" class="land k${k}${grow ? ' grow' : ''}"${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
+    if (n) bagPaths += el; else paths += el;
+    if (n) withBags.push([f, n, k]);
+  }
+
+  // ---- furniture + labels share one collision list
+  const FS = 11, LH = 16;
+  const showNames = view.id !== 'world' || width >= 520; // the whole world on a phone has no room for names: counts only
+  const placed = [];
+  const hit = (b) => placed.some((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0);
+  const inFrame = (b) => b.x0 >= 3 && b.x1 <= width - 3 && b.y0 >= 3 && b.y1 <= height - 3;
+  const INSET = { w: 104, h: 78, x: 6, y: height - 6 - 78 };
+  if (view.hawaiiInset) placed.push({ x0: INSET.x, x1: INSET.x + INSET.w, y0: INSET.y, y1: INSET.y + INSET.h });
+  let furniture = '';
+  const tw = (t) => t.length * 6.2 + 4;
+  // Is this screen box over land? (sampled on a small grid and inverted back to the sphere)
+  const overLand = (b) => {
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 1; j++) {
+      const ll = proj.invert([b.x0 + ((b.x1 - b.x0) * i) / 4, b.y0 + (b.y1 - b.y0) * j]);
+      if (ll && features.some((f) => geoContains(f, ll))) return true;
+    }
+    return false;
+  };
+  // Furniture text goes on whichever side (right, then left) is open water.
+  const note = (text, y, cls, sides = ['end', 'start']) => {
+    if (y < 10 || y > height - 4) return;
+    const w = tw(text);
+    for (const anchor of sides) {
+      const x = anchor === 'end' ? width - 6 : 8, x0 = anchor === 'end' ? x - w : x;
+      const box = { x0, x1: x0 + w, y0: y - 12, y1: y + 3 };
+      if (hit(box) || overLand(box)) continue;
+      placed.push(box);
+      furniture += `<text class="${cls}" x="${x}" y="${y.toFixed(1)}" text-anchor="${anchor}">${esc(text)}</text>`;
+      return;
+    }
+  };
+  if (view.id === 'world') note('The Coffee Belt', (yN + yS) / 2 + 4, 'furn belt-name', ['start']);
+
+  const textW = (t, n) => t.length * 6.6 + String(n).length * 8 + 8;
+  const items = withBags.map(([f, n, k]) => {
+    const [x, y] = labelPoint(f, path);
+    return { f, n, k, name: shortName(f.properties.NAME_EN), x, y, area: path.area(f) };
+  }).filter((it) => isFinite(it.x) && it.x > -30 && it.x < width + 30 && it.y > -30 && it.y < height + 30).sort((a, b) => b.area - a.area);
+
+  const angles = [[1, 0], [-1, 0], [1, -0.7], [1, 0.7], [-1, -0.7], [-1, 0.7], [0, -1], [0, 1]];
+  const cands = (it, w, centre) => {
+    const out = [];
+    if (centre) out.push({ cx: it.x, anchor: 'middle', ty: it.y + FS * 0.35, box: { x0: it.x - w / 2, x1: it.x + w / 2, y0: it.y - LH / 2, y1: it.y + LH / 2 }, leader: false });
+    for (const r of [10, 24, 40, 58]) for (const [ax, ay] of angles) {
+      const px = it.x + ax * r, py = it.y + ay * r, anchor = ax > 0 ? 'start' : ax < 0 ? 'end' : 'middle';
+      const x0 = anchor === 'start' ? px : anchor === 'end' ? px - w : px - w / 2;
+      out.push({ cx: px, anchor, ty: py + FS * 0.35, box: { x0, x1: x0 + w, y0: py - LH / 2, y1: py + LH / 2 }, leader: true, px, py });
+    }
+    return out;
+  };
+  let labels = '', hits = '';
+  for (const it of items) {
+    const { x, y, n, k, name } = it;
+    hits += `<circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15" data-country="${esc(it.f.properties.NAME_EN)}" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"/>`;
+    const [[bx0], [bx1]] = path.bounds(it.f);
+    const fullW = textW(name, n);
+    const holds = it.area > fullW * LH * 3 && bx1 - bx0 > fullW * 0.8;
+    // full label first; where it can't fit, fall back to the bag count alone; otherwise drop it (the tap target remains)
+    let pick = showNames ? cands(it, fullW, holds).find((c) => inFrame(c.box) && !hit(c.box)) : null;
+    let text = `${esc(name)} <tspan class="num">${n}</tspan>`;
+    if (!pick) {
+      const cw = String(n).length * 8 + 8;
+      pick = cands(it, cw, true).slice(0, 1).find((c) => inFrame(c.box) && !hit(c.box));
+      text = `<tspan class="num">${n}</tspan>`;
+    }
+    if (!pick) continue;
+    placed.push(pick.box);
+    if (pick.leader) labels += `<line class="leader" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${pick.px.toFixed(1)}" y2="${pick.py.toFixed(1)}"/><circle class="leader-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.8"/>`;
+    labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}" class="lab ${pick.leader ? 'out' : 't' + k}${NOT_COUNTRY.has(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
+  }
+
+  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${furniture}${labels}${hits}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET) : ''}</svg>`;
+  return { svg, width, height };
+}
+
+const HAWAII_EXTENT = [-160.6, 18.8, -154.7, 22.4];
+/** A framed mini-map of Hawaii (its own scale), since Hawaii is far from Latin America and too small to see at this zoom. */
+function renderHawaiiInset(features, counts, box) {
+  const f = features.find((q) => q.properties.NAME_EN === 'Hawaii');
+  if (!f) return '';
+  const n = counts.get('Hawaii') || 0, k = classFor(n);
+  const proj = geoMercator().fitExtent([[8, 20], [box.w - 8, box.h - 8]], extentPoints(HAWAII_EXTENT)).clipExtent([[0, 0], [box.w, box.h]]);
+  const d = geoPath(proj)(f);
+  const id = 'hi-clip';
+  return `<g transform="translate(${box.x} ${box.y})"><rect class="sea inset-frame" width="${box.w}" height="${box.h}" rx="6"/>` +
+    `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
+    `<text x="8" y="14" class="lab sub inset-title">Hawaii</text>${n ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
+    `${n ? `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"/>` : ''}</g>`;
+}
+
+// ---------------------------------------------------------------- shops map
+// Pins on the same Natural Earth world map. No belt styling here: the point is where the shops are.
+export const SHOP_VIEWS = [
+  { id: 'world', chip: 'World', title: 'Coffee Shops Around the World', extent: [-180, -58, 180, 80] },
+  { id: 'namerica', chip: 'North America', title: 'North America', extent: [-170, 5, -50, 72] },
+  { id: 'lamerica', chip: 'Latin America', title: 'Latin America', extent: [-118, -56, -34, 33] },
+  { id: 'europe', chip: 'Europe', title: 'Europe', extent: [-25, 34, 45, 72] },
+  { id: 'africa', chip: 'Africa', title: 'Africa and the Middle East', extent: [-20, -36, 65, 40] },
+  { id: 'asia', chip: 'Asia-Pacific', title: 'Asia-Pacific', extent: [60, -48, 180, 58] }
+];
+export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
+
+/** shops need { lat, lon }. Returns { svg, clusters: [{ shops: [...] }] }; each pin carries data-pin = cluster index. */
+export function renderShopsMap(view, features, shops, width = 360, maxHeight = 600) {
+  const pts = extentPoints(view.extent);
+  const aspect = (() => { const b = geoPath(geoNaturalEarth1().fitWidth(1000, pts)).bounds(pts); return (b[1][1] - b[0][1]) / (b[1][0] - b[0][0]); })();
+  const height = Math.round(Math.min(Math.max(width * aspect, 140), width * 1.15, maxHeight));
+  const pad = 6;
+  const proj = geoNaturalEarth1().fitExtent([[pad, pad], [width - pad, height - pad]], pts).clipExtent([[0, 0], [width, height]]);
+  const path = geoPath(proj);
+
+  let land = '';
+  for (const f of features) { const d = path(f); if (d) land += `<path d="${d}" class="land shopland"/>`; }
+
+  // group pins that would sit on top of each other (screen distance), so every shop stays tappable
+  const R = 13;
+  const placed = shops.filter((s) => isFinite(s.lat) && isFinite(s.lon)).map((s) => ({ s, p: proj([s.lon, s.lat]) }))
+    .filter((o) => o.p && o.p[0] >= 0 && o.p[0] <= width && o.p[1] >= 0 && o.p[1] <= height);
+  const clusters = [];
+  for (const o of placed) {
+    const c = clusters.find((q) => Math.hypot(q.x - o.p[0], q.y - o.p[1]) < R);
+    if (c) { c.shops.push(o.s); c.x = (c.x * (c.shops.length - 1) + o.p[0]) / c.shops.length; c.y = (c.y * (c.shops.length - 1) + o.p[1]) / c.shops.length; }
+    else clusters.push({ x: o.p[0], y: o.p[1], shops: [o.s] });
+  }
+  let pins = '', hits = '';
+  clusters.forEach((c, i) => {
+    const n = c.shops.length, label = n === 1 ? c.shops[0].name : `${n} shops`;
+    pins += n === 1
+      ? `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5.5"/>`
+      : `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10"/><text class="pin-n" x="${c.x.toFixed(1)}" y="${(c.y + 4.5).toFixed(1)}" text-anchor="middle">${n}</text>`;
+    hits += `<circle class="hit" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="16" data-pin="${i}" role="button" tabindex="0" aria-label="${esc(label)}"/>`;
+  });
+  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${land}${pins}${hits}</svg>`;
+  return { svg, clusters, width, height };
+}

@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+*.png.tmp
+# private planning and design notes stay on this computer
+coffee-app-spec.md
+PRODUCT.md
+DESIGN.md
+.impeccable
+Screenshot*.png

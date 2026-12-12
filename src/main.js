@@ -1,0 +1,759 @@
+import './styles.css';
+import { getAllBags, getBag, putBag, deleteBag, deleteSampleBags, uid, getMeta, putMeta, delMeta, getAllShops, getShop, putShop, deleteShop, deleteSampleShops } from './db.js';
+import { searchCities, searchOSM, OSM_CREDIT } from './places.js';
+import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
+import { searchCountries, canonicalCountry } from './countries.js';
+import { shrinkPhoto, urlFor } from './photos.js';
+import { exportBackup, importBackup } from './backup.js';
+import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend } from './charts.js';
+import { addSamples, addSampleShops } from './sample.js';
+import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
+
+// replaceChildren/append/prepend turn a null child into the text "null". Drop empty children globally.
+for (const m of ['replaceChildren', 'append', 'prepend']) {
+  const orig = Element.prototype[m];
+  Element.prototype[m] = function (...kids) { return orig.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false)); };
+}
+
+const view = document.getElementById('view');
+const tabsEl = document.getElementById('tabs');
+
+/* ---------- tiny helpers ---------- */
+// Headers use initial caps; words under 4 letters stay lowercase, except the first and last word, which are always capitalised.
+function titleCase(str) {
+  const total = (str.match(/[A-Za-z][A-Za-z’']*/g) || []).length;
+  let i = 0;
+  return str.replace(/[A-Za-z][A-Za-z’']*/g, (w) => {
+    const edge = i === 0 || i === total - 1; i++;
+    if (w.length > 1 && w === w.toUpperCase()) return w; // acronyms like DR
+    if (!edge && w.length < 4) return w.toLowerCase();
+    return w[0].toUpperCase() + w.slice(1);
+  });
+}
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  const isHeading = /^h[1-3]$/.test(tag) && !(props && props['data-raw']);
+  if (isHeading) kids = kids.flat().map((k) => (typeof k === 'string' ? titleCase(k) : k));
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return el;
+}
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+const go = (hash) => { location.hash = hash; };
+const stars = (n) => h('span', { class: 'stars-static', 'aria-label': n ? `${n} of 5` : 'Not rated' }, n ? '★'.repeat(n) : '', n ? h('i', {}, '★'.repeat(5 - n)) : h('i', {}, '☆☆☆☆☆'));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function fmtDate(d) {
+  if (!d || !d.value || d.precision === 'unknown') return 'Date unknown';
+  const [y, m, day] = d.value.split('-');
+  if (d.precision === 'year') return `Around ${y}`;
+  if (d.precision === 'month') return `${MONTHS[+m - 1]} ${y}`;
+  return `${MONTHS[+m - 1]} ${+day}, ${y}`;
+}
+const bagTitle = (b) => b.name || b.roaster || 'Untitled bag';
+const sampleTag = (b) => (b.sample ? h('span', { class: 'tag-sample' }, 'sample') : null);
+
+const ICONS = {
+  home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
+  bags: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h5"/>',
+  add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'
+};
+function renderTabs(active) {
+  tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
+    const a = h('a', { href, class: active === k ? 'active' : '' });
+    a.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+    a.append(label);
+    return a;
+  }));
+}
+
+/* ---------- reusable widgets ---------- */
+const svgIcon = (paths) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = paths; return s; };
+const CAMERA = '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>';
+
+function starPicker(value, onChange) {
+  const wrap = h('div', { class: 'stars', role: 'radiogroup', 'aria-label': 'Rating' });
+  const draw = (v) => wrap.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === n), class: n <= v ? 'on' : '', 'aria-label': `${n} of 5`, onClick: () => { const next = v === n ? 0 : n; onChange(next); draw(next); } }, '★')));
+  draw(value || 0);
+  return wrap;
+}
+
+/** Segmented control for an ordered scale (date precision). Tapping the active step clears it. */
+function segmented(options, value, label, onChange) {
+  const wrap = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label });
+  const draw = (v) => wrap.replaceChildren(...options.map((o) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === o.value), class: v === o.value ? 'on' : '', 'aria-label': o.value, onClick: () => { const next = v === o.value ? '' : o.value; onChange(next); draw(next); } }, o.short || o.value)));
+  draw(value || '');
+  return wrap;
+}
+
+/** Photo slot. Empty: an inviting tile. Filled: a compact row (thumbnail, Replace, Remove) so it never eats the screen. */
+function photoSlot({ label, hint, blob, required, hero, onChange, onDismiss }) {
+  const root = h('div', { class: 'pslot' + (hero ? ' hero' : '') });
+  const input = h('input', { type: 'file', accept: 'image/*', class: 'vh', tabIndex: -1, 'aria-hidden': 'true', onChange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    root.classList.add('busy'); root.classList.remove('err');
+    try { blob = await shrinkPhoto(f); onChange(blob); } catch { toast('Could not read that photo'); }
+    root.classList.remove('busy'); input.value = ''; draw();
+  } });
+  const pick = () => input.click();
+  const spinner = h('div', { class: 'pslot-busy', 'aria-hidden': 'true' }, h('span', { class: 'spin' }));
+  const err = h('div', { class: 'pslot-err', role: 'alert' }, 'A front photo is required to save.');
+  function draw() {
+    const body = blob
+      ? h('div', { class: 'pslot-filled' },
+          h('img', { src: urlFor(blob), alt: `${label} preview` }),
+          h('div', { class: 'pslot-info' }, h('b', {}, label), h('span', { class: 'muted hint' }, 'Photo added'),
+            h('div', { class: 'pslot-actions' }, h('button', { type: 'button', class: 'pill', onClick: pick }, 'Replace'), h('button', { type: 'button', class: 'pill quiet', onClick: () => { blob = undefined; onChange(undefined); draw(); } }, 'Remove'))))
+      : h('div', { class: 'pslot-empty-wrap' },
+          h('button', { type: 'button', class: 'pslot-empty', 'aria-label': hero ? `${label}. ${hint || ''}` : null, onClick: pick },
+            h('span', { class: 'pslot-icon' }, svgIcon(CAMERA)),
+            hero ? null : h('span', { class: 'pslot-text' }, h('b', {}, label), h('span', { class: 'muted hint' }, hint || (required ? 'Required' : 'Optional')))),
+          onDismiss ? h('button', { type: 'button', class: 'pslot-x', 'aria-label': 'Skip back photo', onClick: onDismiss }, '✕') : null);
+    root.replaceChildren(body, spinner, err, input);
+  }
+  root.pick = pick;
+  root.setError = (on) => root.classList.toggle('err', on);
+  draw();
+  return root;
+}
+
+/** Tag chips. Only `top` shows at first; selected tags from the rest stay visible; custom tags can be typed in. */
+function chipsInput({ values, top, more = [], placeholder, onChange }) {
+  const box = h('div');
+  const list = h('div', { class: 'chips' });
+  let expanded = false;
+  const input = h('input', { placeholder, enterkeyhint: 'done', autocomplete: 'off', autocapitalize: 'sentences', 'aria-label': placeholder });
+  const add = () => { const v = input.value.trim(); if (v && !values.includes(v)) { values.push(v); onChange(values); } input.value = ''; draw(); };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  input.addEventListener('change', add);
+  const known = [...top, ...more];
+  function draw() {
+    const shown = expanded ? known : [...top, ...more.filter((m) => values.includes(m))];
+    const custom = values.filter((v) => !known.includes(v));
+    const chip = (v, removable) => { const on = values.includes(v); return h('button', { type: 'button', 'aria-pressed': String(on), class: 'chip' + (on ? ' on' : ''), onClick: () => { if (on) values.splice(values.indexOf(v), 1); else values.push(v); onChange(values); draw(); } }, v, on && removable ? h('span', { class: 'x', 'aria-hidden': 'true' }, ' ×') : null); };
+    list.replaceChildren(...shown.map((v) => chip(v, false)), ...custom.map((v) => chip(v, true)),
+      more.length ? h('button', { type: 'button', class: 'chip more', 'aria-expanded': String(expanded), onClick: () => { expanded = !expanded; draw(); } }, expanded ? 'Fewer' : `More (${more.filter((m) => !values.includes(m)).length})`) : null);
+  }
+  draw();
+  box.append(list, h('div', { style: 'margin-top:10px' }, input));
+  return box;
+}
+
+/* Origin picker: type to search Natural Earth country names, then tap a suggestion.
+   Free text can never be saved, so spelling is always Natural Earth's. */
+function countryPicker(values, onChange) {
+  const root = h('div', { class: 'cpick' });
+  const chips = h('div', { class: 'chips' });
+  const input = h('input', { type: 'text', role: 'combobox', 'aria-expanded': 'false', 'aria-autocomplete': 'list', 'aria-controls': 'cpick-list', placeholder: values.length ? 'Add another country…' : 'Search countries…', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go', inputmode: 'search' });
+  const list = h('div', { class: 'cpick-list', id: 'cpick-list', role: 'listbox', hidden: true });
+  let open = false, active = 0, results = [];
+
+  const setOpen = (v) => { open = v; list.hidden = !v; input.setAttribute('aria-expanded', String(v)); };
+  const pick = (name) => {
+    if (!values.includes(name)) { values.push(name); onChange(values); }
+    input.value = ''; input.placeholder = 'Add another country…'; setOpen(false); drawChips();
+  };
+  function drawChips() {
+    chips.replaceChildren(...values.map((v) => h('button', { type: 'button', class: 'chip on', 'aria-label': `Remove ${v}`, onClick: () => { values.splice(values.indexOf(v), 1); onChange(values); drawChips(); if (!values.length) input.placeholder = 'Search countries…'; } }, v, h('span', { class: 'x' }, ' ×'))));
+  }
+  function drawList() {
+    const q = input.value;
+    results = searchCountries(q, values, q.trim() ? 8 : 14);
+    active = Math.min(active, Math.max(0, results.length - 1));
+    const head = q.trim() ? null : h('div', { class: 'cpick-head' }, 'Common coffee origins. Type to search every country.');
+    const rows = results.map((n, i) => h('div', { role: 'option', 'aria-selected': String(i === active), class: 'cpick-opt' + (i === active ? ' on' : ''),
+      // mousedown (not click) so the input keeps focus and the choice lands before blur
+      onMousedown: (e) => { e.preventDefault(); pick(n); }, onClick: () => pick(n) }, n));
+    list.replaceChildren(head, ...rows, !results.length ? h('div', { class: 'cpick-none' }, `No country matches “${q.trim()}”. Only countries from the list can be added, so spelling stays consistent.`) : null);
+    setOpen(true);
+  }
+  input.addEventListener('focus', drawList);
+  input.addEventListener('click', drawList);
+  input.addEventListener('input', () => { active = 0; drawList(); });
+  input.addEventListener('blur', () => { input.value = ''; setOpen(false); }); // typed text is never kept
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); drawList(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); drawList(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (open && results[active]) pick(results[active]); }
+    else if (e.key === 'Escape') setOpen(false);
+  });
+  drawChips();
+  root.append(chips, h('div', { class: 'cpick-box' }, input, list));
+  return root;
+}
+
+/* ---------- views ---------- */
+async function homeView() {
+  renderTabs('home');
+  const bags = await getAllBags();
+  const finished = bags.filter((b) => b.finished).length;
+  const countries = new Set(bags.flatMap((b) => b.origins || []));
+  const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean));
+  const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
+  const mix = processMix(bags);
+  const monthsEl = h('div'), stripEl = h('div'), gridEl = h('div');
+  const draw = () => {
+    const w = cw();
+    monthsEl.innerHTML = monthlyStack(bags, w) || '<span class="muted">Bags dated to the month or day show up here.</span>';
+    stripEl.innerHTML = ratingStrip(bags, w) || '<span class="muted">Rate a bag to see it here.</span>';
+    gridEl.innerHTML = flavorGrid(bags, w) || '<span class="muted">Add tasting notes to see which flavors go with which origins.</span>';
+  };
+  draw();
+  let lastW = cw();
+  homeResize = () => { if (location.hash === '' || location.hash === '#/') { if (Math.abs(cw() - lastW) > 24) { lastW = cw(); draw(); } } };
+  const card = (title, note, ...kids) => h('section', { class: 'card vcard' }, h('h3', {}, title), note ? h('p', { class: 'muted hint vnote' }, note) : null, ...kids);
+  const raw = (html) => { const d = h('div'); d.innerHTML = html; return d; };
+
+  view.replaceChildren(
+    h('h1', {}, 'Mugg Coffee Atlas'),
+    h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px' }, '＋ Add a bag'),
+    h('h2', {}, 'At a glance'),
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('b', {}, finished), h('span', {}, 'bags finished')),
+      h('div', { class: 'stat' }, h('b', {}, countries.size), h('span', {}, 'countries')),
+      h('div', { class: 'stat' }, h('b', {}, roasters.size), h('span', {}, 'roasters'))),
+    bags.length ? [
+      card('Bags per Month', 'The last 12 months, split by process', monthsEl, raw(processLegend())),
+      mix ? card('Process Mix', 'How the shelf splits across every bag', raw(mix)) : null,
+      card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl),
+      card('Origin and Flavor', 'Which tasting notes show up in which origins', gridEl)
+    ] : h('div', { class: 'empty' }, 'No bags yet. Tap “Add a bag” to start your collection.')
+  );
+}
+
+async function bagsView() {
+  renderTabs('bags');
+  const bags = (await getAllBags());
+  let q = '', sort = 'recent';
+  const grid = h('div', { class: 'grid' });
+  const draw = () => {
+    const needle = q.toLowerCase();
+    let list = bags.filter((b) => !needle || [b.roaster, b.name, ...(b.origins || []), ...(b.flavors || [])].join(' ').toLowerCase().includes(needle));
+    const dateKey = (b) => b.date?.value || '';
+    if (sort === 'recent') list.sort((a, b) => b.created - a.created);
+    if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
+    if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    grid.replaceChildren(...list.map((b) => h('a', { class: 'bag', href: `#/bag/${b.id}` },
+      h('img', { src: urlFor(b.photos?.front), alt: '', loading: 'lazy' }),
+      h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b), sampleTag(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating), b.finished ? ' · finished' : '')))));
+    if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, bags.length ? 'No matches.' : 'No bags yet.'));
+  };
+  view.replaceChildren(
+    h('h1', {}, 'Bags'),
+    h('div', { class: 'row' },
+      h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search roaster, name, origin…', onInput: (e) => { q = e.target.value; draw(); } })),
+      h('select', { style: 'width:auto', 'aria-label': 'Sort', onChange: (e) => { sort = e.target.value; draw(); } }, h('option', { value: 'recent' }, 'Recently added'), h('option', { value: 'date' }, 'Bag date'), h('option', { value: 'rating' }, 'Rating'))),
+    h('div', { style: 'height:14px' }), grid);
+  draw();
+}
+
+async function formView(editId) {
+  renderTabs('add');
+  document.body.classList.add('sticky-save');
+  const existing = editId ? await getBag(editId) : null;
+  if (editId && !existing) return go('#/bags');
+  const all = await getAllBags();
+  const byRecent = [...all].sort((a, b) => b.created - a.created);
+  const roasters = [...new Set(byRecent.map((b) => b.roaster).filter(Boolean))];
+  const wheres = [...new Set(byRecent.map((b) => b.boughtAt).filter(Boolean))];
+  const last = byRecent.find((b) => !b.sample && (b.origins?.length || b.process)) || byRecent.find((b) => b.origins?.length || b.process);
+
+  // A new bag defaults to today; switch to Year, Month or Unknown for older bags.
+  const blank = () => ({
+    id: uid(), created: Date.now(), roaster: '', name: '', origins: [], region: '', process: '', flavors: [], rating: 0, buyAgain: false,
+    date: { value: new Date().toISOString().slice(0, 10), precision: 'day' }, boughtAt: '', notes: '', finished: false, finishedOn: null
+  });
+  let d, photos, restored = false;
+  const snapPhotos = () => ({ front: photos.front, back: photos.back, insert: photos.insert });
+  if (existing) { d = structuredClone({ ...existing, photos: undefined }); photos = { front: existing.photos?.front, back: existing.photos?.back, insert: existing.photos?.insert }; }
+  else {
+    const draft = await getMeta('draft');
+    const quiet = sessionStorage.getItem('quietRestore') === '1'; sessionStorage.removeItem('quietRestore');
+    if (draft) { const { photos: dp, ...rest } = draft; d = { ...blank(), ...rest }; photos = { front: dp?.front, back: dp?.back, insert: dp?.insert }; restored = !quiet; }
+    else { d = blank(); photos = {}; }
+  }
+  d.origins = [...new Set((d.origins || []).map((o) => canonicalCountry(o) || o))]; // old spellings -> Natural Earth spelling
+
+  /* --- draft: new bags survive an accidental tab tap or an interruption --- */
+  let draftTimer, dirty = false;
+  const saveDraft = () => {
+    if (editId) return;
+    dirty = true; clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => { const has = photos.front || photos.back || photos.insert || d.roaster || d.name || d.origins.length || d.notes; if (has) putMeta('draft', { ...d, photos: snapPhotos() }); }, 400);
+  };
+
+  const errBox = h('div', { class: 'form-err', role: 'alert', hidden: true });
+  const showErr = (msg) => { errBox.textContent = msg; errBox.hidden = !msg; if (msg) errBox.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+
+  /* --- photos --- */
+  const frontPicker = photoSlot({ label: 'Photograph the bag', hint: 'Take a photo or choose one', blob: photos.front, required: true, hero: true, onChange: (b) => { photos.front = b; saveDraft(); showErr(''); } });
+  // Optional photos stay out of the way until asked for: the back of the bag, and any paper insert that came with the coffee.
+  const OPT = [
+    { key: 'back', pill: 'Add back of bag', label: 'Back of bag', hint: 'Roast notes, origin details' },
+    { key: 'insert', pill: 'Add paper insert', label: 'Paper insert', hint: 'The card or note that came with the coffee' }
+  ];
+  const optOpen = { back: !!photos.back, insert: !!photos.insert };
+  const optWrap = h('div', { class: 'optwrap' });
+  const optSlots = Object.fromEntries(OPT.map((o) => [o.key, photoSlot({ label: o.label, hint: o.hint, blob: photos[o.key], required: false,
+    onChange: (b) => { photos[o.key] = b; saveDraft(); if (!b) { optOpen[o.key] = false; drawOpt(); } },
+    onDismiss: () => { optOpen[o.key] = false; drawOpt(); } })]));
+  const drawOpt = () => {
+    const closed = OPT.filter((o) => !optOpen[o.key]);
+    optWrap.replaceChildren(...OPT.filter((o) => optOpen[o.key]).map((o) => optSlots[o.key]),
+      closed.length ? h('div', { class: 'addrow' }, closed.map((o) => h('button', { type: 'button', class: 'addback', onClick: () => { optOpen[o.key] = true; drawOpt(); optSlots[o.key].pick(); } }, svgIcon('<path d="M12 5v14M5 12h14"/>'), o.pill))) : null);
+  };
+  drawOpt();
+
+  /* --- roaster with one-tap recents --- */
+  const roasterInput = h('input', { value: d.roaster, list: 'roasters', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'Roaster', onInput: (e) => { d.roaster = e.target.value; markRecents(); saveDraft(); } });
+  const recentsEl = h('div', { class: 'chips recents' });
+  const markRecents = () => recentsEl.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent.toLowerCase() === d.roaster.trim().toLowerCase())) || b.classList.toggle('on', b.textContent.toLowerCase() === d.roaster.trim().toLowerCase()));
+  recentsEl.replaceChildren(...roasters.slice(0, 6).map((r) => h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onClick: () => { d.roaster = r; roasterInput.value = r; markRecents(); saveDraft(); } }, r)));
+  markRecents();
+
+  /* --- "same as last bag" fills origin and process in one tap --- */
+  const sameBox = h('div');
+  const origins = countryPicker(d.origins, (v) => { d.origins = v; saveDraft(); });
+  const processSel = h('select', { 'aria-label': 'Process', onChange: (e) => { d.process = e.target.value; saveDraft(); } }, h('option', { value: '' }, 'Not sure'), PROCESSES.map((p) => h('option', { value: p, selected: p === d.process }, p)));
+  if (last && !editId) {
+    const summary = [(last.origins || []).join(', '), last.process].filter(Boolean).join(' · ');
+    sameBox.append(h('button', { type: 'button', class: 'samebtn', onClick: () => {
+      d.origins = [...(last.origins || [])]; d.process = last.process || '';
+      saveDraft(); formDraftRerender();
+    } }, h('span', { class: 'samebtn-t' }, 'Same origin and process as last bag'), h('span', { class: 'samebtn-s' }, summary)));
+  }
+  // re-render in place after "same as last", keeping typed text and photos
+  function formDraftRerender() { sessionStorage.setItem('quietRestore', '1'); putMeta('draft', { ...d, photos: snapPhotos() }).then(() => formView()); }
+
+  /* --- date: unknown by default, precision explicit --- */
+  const dateBox = h('div');
+  const today = new Date().toISOString().slice(0, 10);
+  const drawDate = () => {
+    const p = d.date.precision;
+    const set = (v) => { d.date.value = v || null; saveDraft(); };
+    const field = p === 'day' ? h('input', { type: 'date', value: d.date.value || '', 'aria-label': 'Date', onChange: (e) => set(e.target.value) })
+      : p === 'month' ? h('input', { type: 'month', value: (d.date.value || '').slice(0, 7), 'aria-label': 'Month', onChange: (e) => set(e.target.value) })
+      : p === 'year' ? h('input', { type: 'number', inputMode: 'numeric', min: 1990, max: 2100, placeholder: 'e.g. 2022', value: (d.date.value || '').slice(0, 4), 'aria-label': 'Year', onChange: (e) => set(e.target.value ? String(e.target.value).padStart(4, '0') : null) })
+      : h('div', { class: 'muted hint' }, 'No date. It will appear under “Undated” on the timeline.');
+    dateBox.replaceChildren(segmented([{ value: 'unknown', short: 'Unknown' }, { value: 'year', short: 'Year' }, { value: 'month', short: 'Month' }, { value: 'day', short: 'Day' }], p, 'Date precision', (v) => {
+      const prec = v || 'unknown';
+      const keep = d.date.value || (prec === 'day' ? today : prec === 'month' ? today.slice(0, 7) : prec === 'year' ? today.slice(0, 4) : null);
+      d.date = { value: prec === 'unknown' ? null : keep ? keep.slice(0, prec === 'day' ? 10 : prec === 'month' ? 7 : 4) : null, precision: prec };
+      saveDraft(); drawDate();
+    }), h('div', { style: 'height:10px' }), field);
+  };
+  // the segmented helper lets a tap on the active step clear it; for the date that means "unknown", which is the safe default
+  drawDate();
+
+  /* --- save --- */
+  const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save changes' : 'Save bag');
+  async function save() {
+    if (!photos.front) { frontPicker.setError(true); showErr('Add a front photo to save this bag.'); return; }
+    const bad = d.origins.filter((o) => canonicalCountry(o) !== o);
+    if (bad.length) { showErr(`“${bad[0]}” isn't in the country list. Remove it, then pick it from the list.`); return; }
+    saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; showErr('');
+    try {
+      const known = roasters.find((r) => r.toLowerCase() === d.roaster.trim().toLowerCase());
+      d.roaster = known || d.roaster.trim(); d.name = d.name.trim(); d.region = d.region.trim(); d.boughtAt = d.boughtAt.trim();
+      const bag = { ...(existing || {}), ...d, photos: snapPhotos() };
+      await putBag(bag);
+      clearTimeout(draftTimer); await delMeta('draft');
+      if (editId) { toast('Saved'); return go(`#/bag/${bag.id}`); }
+      toast('Bag added'); go(`#/bag/${bag.id}`);
+    } catch (e) {
+      console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save changes' : 'Save bag';
+      showErr('Could not save. Your entries are still here, so try again. If the phone is out of space, export a backup and clear room.');
+    }
+  }
+
+  const hasDetails = editId && (d.region || d.flavors.length || d.boughtAt || d.notes || d.buyAgain);
+  const details = h('details', { class: 'more', open: hasDetails || restored }, h('summary', {}, 'More details'),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Tasting notes'), chipsInput({ values: d.flavors, top: FLAVORS_TOP, more: FLAVORS_MORE, placeholder: 'Add your own note, then Return', onChange: (v) => { d.flavors = v; saveDraft(); } })),
+    h('label', { class: 'tgl-row' }, h('span', {}, 'Would buy again'), h('input', { type: 'checkbox', role: 'switch', class: 'tgl', checked: d.buyAgain, onChange: (e) => { d.buyAgain = e.target.checked; saveDraft(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Region'), h('input', { value: d.region, autocapitalize: 'words', onInput: (e) => { d.region = e.target.value; saveDraft(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Where bought'), h('input', { value: d.boughtAt, list: 'wheres', autocomplete: 'off', onInput: (e) => { d.boughtAt = e.target.value; saveDraft(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { value: d.notes, onInput: (e) => { d.notes = e.target.value; saveDraft(); } })));
+
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit bag' : 'Add a bag'), editId ? h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(`#/bag/${editId}`); } }, 'Cancel') : null),
+    restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('draft'); formView(); } }, 'Start over')) : null,
+    errBox,
+    frontPicker,
+    optWrap,
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Roaster'), roasterInput, h('datalist', { id: 'roasters' }, roasters.map((r) => h('option', { value: r }))), roasters.length ? h('div', { style: 'margin-top:8px' }, recentsEl) : null),
+    h('label', { class: 'f' }, h('span', {}, 'Coffee name'), h('input', { value: d.name, autocapitalize: 'words', onInput: (e) => { d.name = e.target.value; saveDraft(); } })),
+    sameBox,
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Origin (add more than one for a blend)'), origins),
+    h('label', { class: 'f' }, h('span', {}, 'Process'), processSel),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; saveDraft(); })),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the bag'), dateBox),
+    details,
+    h('div', { class: 'savebar' }, saveBtn));
+}
+
+async function detailView(id) {
+  renderTabs('bags');
+  const b = await getBag(id);
+  if (!b) return go('#/bags');
+  const row = (k, v) => (v && (!Array.isArray(v) || v.length) ? [h('dt', {}, k), h('dd', {}, v)] : []);
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => history.length > 1 ? history.back() : go('#/bags') }, '‹ Back'), h('a', { class: 'btn', href: `#/edit/${b.id}`, style: 'min-height:44px' }, 'Edit')),
+    h('div', { class: 'detail-photos' }, [['Front of bag', b.photos?.front], ['Back of bag', b.photos?.back], ['Paper insert', b.photos?.insert]].filter(([, p]) => p).map(([alt, p]) => h('img', { src: urlFor(p), alt }))),
+    h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, bagTitle(b), sampleTag(b)),
+    h('div', { class: 'muted' }, b.roaster && b.name ? b.roaster : ''),
+    h('div', { style: 'margin:8px 0' }, stars(b.rating), b.buyAgain ? '  · would buy again' : ''),
+    b.flavors?.length ? h('div', { class: 'chips', style: 'margin:12px 0' }, b.flavors.map((f) => h('span', { class: 'chip', style: 'display:inline-flex;align-items:center' }, f))) : null,
+    h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
+      row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process),
+      row('Date', fmtDate(b.date)), row('Bought at', b.boughtAt), row('Notes', b.notes), row('Status', b.finished ? `Finished${b.finishedOn ? ' ' + new Date(b.finishedOn).toLocaleDateString() : ''}` : 'Still brewing'))),
+    h('button', { class: 'primary block', style: 'margin-top:18px', onClick: async () => { b.finished = !b.finished; b.finishedOn = b.finished ? Date.now() : null; await putBag(b); toast(b.finished ? 'Marked finished' : 'Marked not finished'); detailView(id); } }, b.finished ? 'Mark as not finished' : 'Mark bag finished'),
+    h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete bag'));
+}
+
+
+let geoCache, mapResize = null, homeResize = null;
+window.addEventListener('resize', () => { mapResize && mapResize(); homeResize && homeResize(); });
+
+/* tooltip for chart marks: hover, tap or keyboard focus */
+const tip = h('div', { class: 'vtip', role: 'status', hidden: true });
+document.body.append(tip);
+const showTip = (el) => {
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)) + 'px';
+  tip.style.top = Math.max(8, r.top - t.height - 8) + 'px';
+};
+const hideTip = () => { tip.hidden = true; };
+document.addEventListener('pointerover', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); });
+document.addEventListener('click', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); });
+document.addEventListener('focusin', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); });
+document.addEventListener('focusout', hideTip);
+window.addEventListener('scroll', hideTip, { passive: true });
+async function loadGeo() {
+  if (!geoCache) geoCache = prepareFeatures((await import('./geo/countries-50m.json')).default.features);
+  return geoCache;
+}
+
+async function mapView() {
+  renderTabs('map');
+  const bags = await getAllBags();
+  const features = await loadGeo();
+
+  // bags per Natural Earth shape; Hawaii bags are kept apart from the mainland US
+  const counts = new Map(), byCountry = new Map();
+  for (const b of bags) for (const c of b.origins || []) {
+    const name = neName(c);
+    counts.set(name, (counts.get(name) || 0) + 1);
+    if (!byCountry.has(name)) byCountry.set(name, []);
+    byCountry.get(name).push(b);
+  }
+
+  const mode = sessionStorage.getItem('mapMode') || 'beans';
+  const seg = h('div', { class: 'seg', role: 'tablist' },
+    ['beans', 'shops'].map((m) => h('button', { role: 'tab', class: mode === m ? 'on' : '', onClick: () => { sessionStorage.setItem('mapMode', m); mapView(); } }, m === 'beans' ? 'Beans' : 'Shops')));
+
+  if (mode === 'shops') {
+    return shopsMapView(seg);
+  }
+
+  const current = VIEWS.find((v) => v.id === sessionStorage.getItem('mapView')) || VIEWS[0];
+  const chips = h('div', { class: 'chips zoomchips', role: 'tablist', 'aria-label': 'Zoom to a region' },
+    VIEWS.map((v) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(v.id === current.id), class: 'chip' + (v.id === current.id ? ' on' : ''), onClick: () => { sessionStorage.setItem('mapView', v.id); mapView(); } }, v.chip)));
+
+  const holder = h('div', { class: 'mapframe' });
+  // draw at the real width so labels stay 11px+ and a rotated phone gets a bigger, roomier map
+  const mapWidth = () => Math.max(300, Math.min(760, Math.round(view.clientWidth - 36)));
+  const mapHeight = () => Math.min(600, Math.max(320, window.innerHeight - 130)); // never taller than the screen (matters when the phone is rotated)
+  const draw = () => { holder.innerHTML = renderMap(current, features, counts, mapWidth(), mapHeight()).svg; };
+  draw();
+  let lastW = mapWidth();
+  mapResize = () => { if (location.hash.startsWith('#/map') && Math.abs(mapWidth() - lastW) > 24) { lastW = mapWidth(); draw(); } };
+  const open = (el) => { const c = el.closest?.('[data-country]')?.dataset.country; if (c) showCountry(c); };
+  holder.addEventListener('click', (e) => open(e.target));
+  holder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e.target); } });
+
+  function showCountry(name) {
+    const list = byCountry.get(name) || [];
+    const title = name === 'Democratic Republic of the Congo' ? 'DR Congo' : name;
+    const close = () => { scrim.remove(); sheet.remove(); };
+    const scrim = h('div', { class: 'sheet-scrim', onClick: close });
+    const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
+      h('div', { class: 'row space' }, h('h2', { style: `margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink);${name === 'Hawaii' ? 'font-style:italic' : ''}` }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { onClick: close, 'aria-label': 'Close', style: 'min-height:44px;min-width:44px;padding:0' }, '✕')),
+      h('div', { style: 'height:8px' }),
+      list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
+        h('img', { src: urlFor(b.photos?.front), alt: '' }),
+        h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(b.date)].filter(Boolean).join(' · ')), stars(b.rating)))));
+    document.body.append(scrim, sheet);
+  }
+
+  const legend = h('div', { class: 'lg', role: 'group', 'aria-label': 'Bags per country' },
+    h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')),
+    h('div', { class: 'lg-ramp' }, LEGEND.map(([label, k]) => h('div', { class: 'lg-item' }, h('i', { class: 'lg-sw', style: `background:var(--k${k})` }), h('span', {}, label)))));
+  view.replaceChildren(h('h1', {}, 'Map'), seg,
+    chips,
+    h('section', { class: 'mapcard' }, h('h3', {}, current.title), current.sub ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, current.sub) : h('div', { style: 'height:8px' }), legend, holder,
+      h('div', { class: 'credit' }, `${CREDIT} · ${current.projLabel}`)),
+    bags.length ? null : h('p', { class: 'muted' }, 'No bags yet. Add some, or load sample bags in Settings, to see countries fill in.'));
+}
+
+/* ---------- coffee shops ---------- */
+const DRINKS = ['Cortado', 'Espresso', 'Cappuccino', 'Flat white', 'Latte', 'Pour over', 'Other'];
+
+/** Date control with a precision step. Default is today. */
+function dateField(date, onChange) {
+  const box = h('div');
+  const today = new Date().toISOString().slice(0, 10);
+  const draw = () => {
+    const p = date.precision;
+    const set = (v) => { date.value = v || null; onChange(); };
+    const field = p === 'day' ? h('input', { type: 'date', value: date.value || '', 'aria-label': 'Date', onChange: (e) => set(e.target.value) })
+      : p === 'month' ? h('input', { type: 'month', value: (date.value || '').slice(0, 7), 'aria-label': 'Month', onChange: (e) => set(e.target.value) })
+      : p === 'year' ? h('input', { type: 'number', inputMode: 'numeric', min: 1990, max: 2100, placeholder: 'e.g. 2022', value: (date.value || '').slice(0, 4), 'aria-label': 'Year', onChange: (e) => set(e.target.value ? String(e.target.value).slice(0, 4) : '') })
+      : h('div', { class: 'muted hint' }, 'No date.');
+    box.replaceChildren(segmented([{ value: 'unknown', short: 'Unknown' }, { value: 'year', short: 'Year' }, { value: 'month', short: 'Month' }, { value: 'day', short: 'Day' }], p, 'Date precision', (v) => {
+      const prec = v || 'unknown';
+      const keep = date.value || (prec === 'day' ? today : prec === 'month' ? today.slice(0, 7) : prec === 'year' ? today.slice(0, 4) : null);
+      date.precision = prec;
+      date.value = prec === 'unknown' ? null : keep ? keep.slice(0, prec === 'day' ? 10 : prec === 'month' ? 7 : 4) : null;
+      onChange(); draw();
+    }), h('div', { style: 'height:10px' }), field);
+  };
+  draw();
+  return box;
+}
+
+const shopTitle = (s) => s.name || 'Coffee shop';
+const shopPlace = (s) => [s.city, s.country === 'United States of America' ? 'USA' : s.country].filter(Boolean).join(', ');
+
+async function shopFormView(editId) {
+  renderTabs('map');
+  document.body.classList.add('sticky-save');
+  const existing = editId ? await getShop(editId) : null;
+  if (editId && !existing) return go('#/map');
+  const today = new Date().toISOString().slice(0, 10);
+  const d = existing ? { ...existing, date: { ...(existing.date || { value: null, precision: 'unknown' }) } }
+    : { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
+  let photo = existing?.photo;
+  let dirty = false;
+  const touch = () => { dirty = true; };
+
+  const errBox = h('div', { class: 'errbox', role: 'alert', hidden: true });
+  const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; if (m) errBox.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+
+  const picker = photoSlot({ label: 'Photo', hero: true, blob: photo, onChange: (b) => { photo = b; touch(); } });
+
+  /* --- find the shop (OpenStreetMap), only after typing stops --- */
+  const results = h('div', { class: 'cpick-list', hidden: true });
+  const status = h('div', { class: 'muted hint', style: 'margin-top:8px', 'aria-live': 'polite' });
+  let timer = 0, ctl = null;
+  const findIn = h('input', { placeholder: 'Shop name and city', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'search', 'aria-label': 'Find the shop', onInput: (e) => {
+    clearTimeout(timer); ctl?.abort();
+    const q = e.target.value.trim();
+    results.hidden = true; status.textContent = '';
+    if (q.length < 3) return;
+    status.textContent = 'Searching…';
+    timer = setTimeout(async () => {
+      ctl = new AbortController();
+      try {
+        const list = await searchOSM(q, ctl.signal);
+        status.textContent = list.length ? '' : 'No match. Type the name below and pick the city.';
+        results.replaceChildren(...list.map((r) => h('div', { class: 'cpick-opt shopopt', role: 'button', tabIndex: 0, onClick: () => choose(r) }, h('div', {}, h('b', {}, r.name), h('div', { class: 'muted hint' }, [r.address, r.country].filter(Boolean).join(' · '))))));
+        results.hidden = !list.length;
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        status.textContent = 'Search needs the internet. Type the name below and pick the city instead.';
+      }
+    }, 900);
+  } });
+  function choose(r) {
+    Object.assign(d, { name: r.name, city: r.city, country: r.country, address: r.address, lat: r.lat, lon: r.lon, locSource: 'osm' });
+    touch(); results.hidden = true; status.textContent = ''; findIn.value = '';
+    nameIn.value = d.name; drawCity();
+  }
+
+  const nameIn = h('input', { value: d.name, autocapitalize: 'words', onInput: (e) => { d.name = e.target.value; touch(); } });
+
+  /* --- city from the bundled list --- */
+  const cityBox = h('div', { class: 'cpick-box' });
+  const cityList = h('div', { class: 'cpick-list', hidden: true });
+  const cityIn = h('input', { placeholder: 'Start typing a city', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'City', onInput: (e) => {
+    const m = searchCities(e.target.value);
+    cityList.replaceChildren(...m.map((c) => h('div', { class: 'cpick-opt', role: 'button', onClick: () => {
+      Object.assign(d, { city: c[0], country: c[1], lat: c[2], lon: c[3], locSource: 'city', address: '' }); touch(); cityList.hidden = true; drawCity();
+    } }, `${c[0]}, ${c[1]}`)));
+    cityList.hidden = !m.length;
+  } });
+  function drawCity() {
+    cityBox.replaceChildren(d.city
+      ? h('div', { class: 'chips' }, h('span', { class: 'chip on' }, shopPlace(d), h('button', { type: 'button', class: 'x linkbtn', 'aria-label': 'Change city', onClick: () => { Object.assign(d, { city: '', country: '', lat: null, lon: null, locSource: '' }); touch(); drawCity(); } }, ' ✕')), d.address ? h('div', { class: 'muted hint', style: 'width:100%' }, d.address) : null)
+      : [cityIn, cityList]);
+  }
+  drawCity();
+
+  /* --- one tap order --- */
+  const orderBox = h('div');
+  const drawOrder = () => orderBox.replaceChildren(
+    h('div', { class: 'chips' }, DRINKS.map((o) => h('button', { type: 'button', class: 'chip' + (d.order === o ? ' on' : ''), 'aria-pressed': String(d.order === o), onClick: () => { d.order = d.order === o ? '' : o; touch(); drawOrder(); } }, o))),
+    d.order === 'Other' ? h('input', { style: 'margin-top:10px', placeholder: 'What did he order?', value: d.orderOther || '', onInput: (e) => { d.orderOther = e.target.value; touch(); } }) : null);
+  drawOrder();
+
+  const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save changes' : 'Save shop');
+  async function save() {
+    d.name = (d.name || '').trim();
+    if (!d.name) return showErr('Add the shop’s name.');
+    if (!d.city) return showErr('Pick the city so the shop can go on the map.');
+    saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; showErr('');
+    try {
+      const shop = { ...(existing || {}), ...d, id: existing?.id || uid(), created: existing?.created || Date.now(), photo };
+      await putShop(shop);
+      toast(editId ? 'Saved' : 'Shop added');
+      sessionStorage.setItem('mapMode', 'shops');
+      go(`#/shop/${shop.id}`);
+    } catch (e) {
+      console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save changes' : 'Save shop';
+      showErr('Could not save. Your entries are still here, so try again.');
+    }
+  }
+
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit shop' : 'Add a shop'),
+      h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(editId ? `#/shop/${editId}` : '#/map'); } }, 'Cancel')),
+    errBox,
+    picker,
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Find the shop'), h('div', { class: 'cpick-box' }, findIn, results), status,
+      h('div', { class: 'muted hint credit-osm' }, 'Search by ', OSM_CREDIT)),
+    h('label', { class: 'f' }, h('span', {}, 'Shop name'), nameIn),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'City'), cityBox),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; touch(); })),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'What he ordered'), orderBox),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the visit'), dateField(d.date, touch)),
+    h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { value: d.notes || '', onInput: (e) => { d.notes = e.target.value; touch(); } })),
+    h('div', { class: 'savebar' }, saveBtn));
+}
+
+async function shopDetailView(id) {
+  renderTabs('map');
+  const s = await getShop(id);
+  if (!s) return go('#/map');
+  const order = s.order === 'Other' ? (s.orderOther || 'Other') : s.order;
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('button', { class: 'back', type: 'button', onClick: () => go('#/map') }, '‹ Map'), h('a', { class: 'btn', href: `#/shop-edit/${s.id}` }, 'Edit')),
+    s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : null,
+    h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
+    h('p', { class: 'muted', style: 'margin:0 0 10px' }, shopPlace(s)),
+    stars(s.rating),
+    h('dl', { class: 'facts' },
+      h('dt', {}, 'Visited'), h('dd', {}, fmtDate(s.date).replace('Date unknown', 'Date unknown')),
+      order ? [h('dt', {}, 'Ordered'), h('dd', {}, order)] : null,
+      s.address ? [h('dt', {}, 'Address'), h('dd', {}, s.address)] : null,
+      s.notes ? [h('dt', {}, 'Notes'), h('dd', {}, s.notes)] : null),
+    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted'); go('#/map'); } } }, 'Delete shop'));
+}
+
+/** Shops mode of the Map tab. */
+async function shopsMapView(seg) {
+  const shops = await getAllShops();
+  const features = await loadGeo();
+  const current = SHOP_VIEWS.find((v) => v.id === sessionStorage.getItem('shopView')) || SHOP_VIEWS[0];
+  const chips = h('div', { class: 'chips zoomchips', role: 'tablist', 'aria-label': 'Zoom to a region' },
+    SHOP_VIEWS.map((v) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(v.id === current.id), class: 'chip' + (v.id === current.id ? ' on' : ''), onClick: () => { sessionStorage.setItem('shopView', v.id); mapView(); } }, v.chip)));
+  const holder = h('div', { class: 'mapframe' });
+  const mapWidth = () => Math.max(300, Math.min(760, Math.round(view.clientWidth - 36)));
+  const mapHeight = () => Math.min(600, Math.max(320, window.innerHeight - 130));
+  let clusters = [];
+  const draw = () => { const r = renderShopsMap(current, features, shops, mapWidth(), mapHeight()); holder.innerHTML = r.svg; clusters = r.clusters; };
+  draw();
+  let lastW = mapWidth();
+  mapResize = () => { if (location.hash.startsWith('#/map') && sessionStorage.getItem('mapMode') === 'shops' && Math.abs(mapWidth() - lastW) > 24) { lastW = mapWidth(); draw(); } };
+  const open = (el) => { const i = el.closest?.('[data-pin]')?.dataset.pin; if (i != null && clusters[+i]) showPins(clusters[+i].shops); };
+  holder.addEventListener('click', (e) => open(e.target));
+  holder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e.target); } });
+
+  function showPins(list) {
+    const close = () => { scrim.remove(); sheet.remove(); };
+    const scrim = h('div', { class: 'sheet-scrim', onClick: close });
+    const first = list[0];
+    const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Shops' },
+      h('div', { class: 'row space' }, h('h2', { style: 'margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink)', 'data-raw': 'true' }, list.length === 1 ? shopTitle(first) : `${list.length} Shops`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+      h('div', { style: 'height:8px' }),
+      list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
+        s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : h('div', { class: 'noimg' }),
+        h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s), sampleTag(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s)), stars(s.rating)))));
+    document.body.append(scrim, sheet);
+  }
+
+  const cities = new Set(shops.map((s) => `${s.city}|${s.country}`)).size;
+  const countries = new Set(shops.map((s) => s.country).filter(Boolean)).size;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  view.replaceChildren(h('h1', {}, 'Map'), seg, chips,
+    h('section', { class: 'mapcard' }, h('h3', {}, current.title),
+      h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, shops.length ? `${plural(shops.length, 'shop')} · ${plural(cities, 'city').replace('citys', 'cities')} · ${plural(countries, 'country').replace('countrys', 'countries')}` : 'No shops yet.'),
+      holder,
+      h('div', { class: 'credit' }, `${CREDIT} · ${current.projLabel} · ${OSM_ATTRIBUTION}`)),
+    h('a', { class: 'btn primary block', href: '#/shop-add', style: 'margin-top:16px' }, 'Add a shop'),
+    shops.length ? null : h('p', { class: 'muted' }, 'Add a shop, or load sample shops in Settings, to see pins appear.'));
+}
+
+async function settingsView() {
+  renderTabs('settings');
+  const bags = await getAllBags();
+  const sampleCount = bags.filter((b) => b.sample).length;
+  const shopSamples = (await getAllShops()).filter((x) => x.sample).length;
+  const fileIn = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onChange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const replace = confirm('Restore from this backup?\n\nOK = replace everything on this phone with the backup.\nCancel = choose merge instead.') ;
+    let mode = replace ? 'replace' : (confirm('Merge the backup into what is already on this phone?') ? 'merge' : null);
+    if (!mode) return;
+    try { const n = await importBackup(f, mode); toast(`Restored ${n} bag${n === 1 ? '' : 's'}`); settingsView(); } catch (err) { toast(err.message || 'Could not read that file'); }
+  } });
+  view.replaceChildren(
+    h('h1', {}, 'Settings'),
+    h('h2', {}, 'Backup'),
+    h('div', { class: 'card' },
+      h('p', { style: 'margin-top:0' }, `${bags.length} bag${bags.length === 1 ? '' : 's'} on this phone. A backup is one file with all bags, shops and photos. Save it to iCloud Drive or Files from the share sheet.`),
+      h('button', { class: 'primary block', onClick: async () => { const r = await exportBackup(); if (r !== 'cancelled') toast('Backup ready'); } }, 'Export backup'),
+      h('button', { class: 'block', style: 'margin-top:12px', onClick: () => fileIn.click() }, 'Import backup'), fileIn),
+    h('h2', {}, 'Sample data (for testing)'),
+    h('div', { class: 'card' },
+      h('p', { style: 'margin-top:0' }, 'Sample bags are labelled “sample” and are kept separate from your real entries. Removing them never touches real bags.'),
+      h('button', { class: 'block', onClick: async () => { const n = await addSamples(); toast(`Added ${n} sample bags`); settingsView(); } }, 'Add sample bags'),
+      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`); settingsView(); } }, `Remove sample bags${sampleCount ? ` (${sampleCount})` : ''}`),
+      h('button', { class: 'block', style: 'margin-top:12px', onClick: async () => { const n = await addSampleShops(); toast(`Added ${n} sample shops`); settingsView(); } }, 'Add sample shops'),
+      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`); settingsView(); } }, `Remove sample shops${shopSamples ? ` (${shopSamples})` : ''}`)),
+    h('p', { class: 'muted', style: 'text-align:center;margin-top:28px;font-size:13px' }, 'Mugg Coffee Atlas · version 0.1'));
+}
+
+/* ---------- router ---------- */
+async function route() {
+  const [, path = '', arg] = location.hash.split('/');
+  window.scrollTo(0, 0);
+  document.body.classList.remove('sticky-save');
+  try {
+    if (path === '' ) await homeView();
+    else if (path === 'bags') await bagsView();
+    else if (path === 'add') await formView();
+    else if (path === 'edit') await formView(arg);
+    else if (path === 'bag') await detailView(arg);
+    else if (path === 'map') await mapView();
+    else if (path === 'shop-add') await shopFormView();
+    else if (path === 'shop-edit') await shopFormView(arg);
+    else if (path === 'shop') await shopDetailView(arg);
+    else if (path === 'settings') await settingsView();
+    else go('#/');
+  } catch (e) { console.error(e); view.replaceChildren(h('div', { class: 'empty' }, 'Something went wrong: ' + e.message)); }
+}
+window.addEventListener('hashchange', route);
+route();
+navigator.storage?.persist?.();
