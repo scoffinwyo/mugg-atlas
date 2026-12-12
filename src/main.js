@@ -422,7 +422,7 @@ async function formView(editId) {
     try {
       const known = roasters.find((r) => r.toLowerCase() === d.roaster.trim().toLowerCase());
       d.roaster = known || d.roaster.trim(); d.name = d.name.trim(); d.region = d.region.trim(); d.boughtAt = d.boughtAt.trim();
-      const bag = { ...(existing || {}), ...d, photos: snapPhotos() };
+      const bag = { ...(existing || {}), ...d, photos: { ...snapPhotos(), ...(existing?.photos?.insert2 ? { insert2: existing.photos.insert2 } : {}) } };
       await putBag(bag);
       clearTimeout(draftTimer); await delMeta('draft');
       if (editId) { toast('Saved'); return go(`#/bag/${bag.id}`); }
@@ -465,13 +465,14 @@ async function detailView(id) {
   const row = (k, v) => (v && (!Array.isArray(v) || v.length) ? [h('dt', {}, k), h('dd', {}, v)] : []);
   view.replaceChildren(
     h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => history.length > 1 ? history.back() : go('#/bags') }, '‹ Back'), h('a', { class: 'btn', href: `#/edit/${b.id}`, style: 'min-height:44px' }, 'Edit')),
-    h('div', { class: 'detail-photos' }, [['Front of bag', b.photos?.front], ['Back of bag', b.photos?.back], ['Paper insert', b.photos?.insert]].filter(([, p]) => p).map(([alt, p]) => h('img', { src: urlFor(p), alt }))),
+    h('div', { class: 'detail-photos' }, [['Front of bag', b.photos?.front], ['Back of bag', b.photos?.back], ['Paper insert', b.photos?.insert], ['Paper insert, back', b.photos?.insert2]].filter(([, p]) => p).map(([alt, p]) => h('img', { src: urlFor(p), alt }))),
     h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, bagTitle(b), sampleTag(b)),
     h('div', { class: 'muted' }, b.roaster && b.name ? b.roaster : ''),
     h('div', { style: 'margin:8px 0' }, stars(b.rating), b.buyAgain ? '  · would buy again' : ''),
     b.flavors?.length ? h('div', { class: 'chips', style: 'margin:12px 0' }, b.flavors.map((f) => h('span', { class: 'chip', style: 'display:inline-flex;align-items:center' }, f))) : null,
+    b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear note')) : null,
     h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
-      row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process),
+      row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
       row('Date', fmtDate(b.date)), row('Bought at', b.boughtAt), row('Notes', b.notes), row('Status', b.finished ? `Finished${b.finishedOn ? ' ' + new Date(b.finishedOn).toLocaleDateString() : ''}` : 'Still brewing'))),
     h('button', { class: 'primary block', style: 'margin-top:18px', onClick: async () => { b.finished = !b.finished; b.finishedOn = b.finished ? Date.now() : null; await putBag(b); toast(b.finished ? 'Marked finished' : 'Marked not finished'); detailView(id); } }, b.finished ? 'Mark as not finished' : 'Mark bag finished'),
     h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete bag'));
@@ -768,10 +769,12 @@ async function settingsView() {
   const shopSamples = (await getAllShops()).filter((x) => x.sample).length;
   const fileIn = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onChange: async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    const replace = confirm('Restore from this backup?\n\nOK = replace everything on this phone with the backup.\nCancel = choose merge instead.') ;
-    let mode = replace ? 'replace' : (confirm('Merge the backup into what is already on this phone?') ? 'merge' : null);
-    if (!mode) return;
-    try { const n = await importBackup(f, mode); toast(`Restored ${n} bag${n === 1 ? '' : 's'}`); settingsView(); } catch (err) { toast(err.message || 'Could not read that file'); }
+    try {
+      const r = await importBackup(f);
+      const n = r.added + r.shopsAdded;
+      toast(n ? `Added ${n} item${n === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped} already here` : ''}` : `Nothing new. ${r.skipped} already here`);
+      settingsView();
+    } catch (err) { toast(err.message || 'Could not read that file'); }
   } });
   view.replaceChildren(
     h('h1', {}, 'Settings'),
