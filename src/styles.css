@@ -317,3 +317,10 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .tm-s { font: 11px -apple-system, system-ui, sans-serif; pointer-events: none; opacity: .85; }
 .tm-n { font-weight: 400; }
 .hero-legend span, .vlegend span, .stat span { white-space: nowrap; }
+
+/* world view: proportional circles */
+.pc { fill: var(--k2); fill-opacity: .94; stroke: var(--sea); stroke-width: 1.5; }
+.pc-n { fill: #1a0f06; font: 700 11px -apple-system, system-ui, sans-serif; pointer-events: none; }
+.key-n { fill: var(--muted); font: 12px -apple-system, system-ui, sans-serif; }
+.lg-circles { margin-top: 6px; }
+.ckey { display: block; }

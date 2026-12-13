@@ -555,7 +555,18 @@ async function mapView() {
   // draw at the real width so labels stay 11px+ and a rotated phone gets a bigger, roomier map
   const mapWidth = () => Math.max(300, Math.min(760, Math.round(view.clientWidth - 36)));
   const mapHeight = () => Math.min(600, Math.max(320, window.innerHeight - 130)); // never taller than the screen (matters when the phone is rotated)
-  const draw = () => { holder.innerHTML = renderMap(current, features, counts, mapWidth(), mapHeight()).svg; };
+  const legend = h('div', { class: 'lg', role: 'group', 'aria-label': 'Bags per country' });
+  const rampLegend = () => [
+    h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')),
+    h('div', { class: 'lg-ramp' }, LEGEND.map(([label, k]) => h('div', { class: 'lg-item' }, h('i', { class: 'lg-sw', style: `background:var(--k${k})` }), h('span', {}, label))))];
+  const draw = () => {
+    const r = renderMap(current, features, counts, mapWidth(), mapHeight());
+    holder.innerHTML = r.svg;
+    if (r.key) {
+      const box = h('div', { class: 'lg-circles' }); box.innerHTML = r.key;
+      legend.replaceChildren(h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country · circle area'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')), box);
+    } else legend.replaceChildren(...rampLegend());
+  };
   draw();
   let lastW = mapWidth();
   mapResize = () => { if (location.hash.startsWith('#/map') && Math.abs(mapWidth() - lastW) > 24) { lastW = mapWidth(); draw(); } };
@@ -577,9 +588,6 @@ async function mapView() {
     document.body.append(scrim, sheet);
   }
 
-  const legend = h('div', { class: 'lg', role: 'group', 'aria-label': 'Bags per country' },
-    h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')),
-    h('div', { class: 'lg-ramp' }, LEGEND.map(([label, k]) => h('div', { class: 'lg-item' }, h('i', { class: 'lg-sw', style: `background:var(--k${k})` }), h('span', {}, label)))));
   view.replaceChildren(h('h1', {}, 'Map'), seg,
     chips,
     h('section', { class: 'mapcard' }, h('h3', {}, current.title), current.sub ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, current.sub) : h('div', { style: 'height:8px' }), legend, holder,

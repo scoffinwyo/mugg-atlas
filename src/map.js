@@ -75,6 +75,21 @@ function labelPoint(feature, path) {
   return best ? path.centroid(best) : path.centroid(feature);
 }
 
+// Proportional circles: area is proportional to bags, so radius goes with the square root.
+export const circleRadius = (n, maxN, width) => Math.max(4, Math.min(22, width * 0.047) * Math.sqrt(n / maxN));
+/** Nested-circle legend (SVG string) for the largest, a middle and the smallest count. */
+function circleKey(maxN, width) {
+  const vals = [...new Set([1, Math.max(2, Math.round(maxN / 2)), maxN])].filter((v) => v <= maxN).sort((a, b) => a - b);
+  const R = circleRadius(maxN, maxN, width), H = R * 2 + 4;
+  let x = 4, g = '';
+  for (const v of vals) {
+    const r = circleRadius(v, maxN, width);
+    g += `<circle class="pc" cx="${(x + r).toFixed(1)}" cy="${(H - r - 2).toFixed(1)}" r="${r.toFixed(1)}"/><text class="key-n" x="${(x + 2 * r + 5).toFixed(1)}" y="${(H - 4).toFixed(1)}">${v}</text>`;
+    x += 2 * r + 5 + String(v).length * 7 + 16;
+  }
+  return `<svg class="ckey" viewBox="0 0 ${x} ${H}" width="${x.toFixed(0)}" height="${H.toFixed(0)}" role="img" aria-label="Circle size: ${vals.join(', ')} bags">${g}</svg>`;
+}
+
 /** counts: Map<Natural Earth name, bags>. Returns { svg, width, height }. */
 export function renderMap(view, features, counts, width = 360, maxHeight = 600) {
   const pts = extentPoints(view.extent);
@@ -104,18 +119,20 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
   // everything outside the belt is faded back so the coffee region is the clearest part of the map
   const fades = `<path class="fade" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z ${bandD}"/>`;
 
+  const WORLD = view.id === 'world';
   let paths = '', bagPaths = '';
   const withBags = [];
   for (const f of features) {
-    const name = f.properties.NAME_EN, n = counts.get(name) || 0;
-    if (view.id === 'world' && name === 'Hawaii') continue; // Hawaii is too small to read on the world map
+    const name = f.properties.NAME_EN, rawN = counts.get(name) || 0;
+    if (WORLD && name === 'Hawaii') continue; // Hawaii is too small to read on the world map
+    const n = WORLD ? 0 : rawN; // the world view shows bags as proportional circles, so the land itself stays plain
     const d = path(f);
     if (!d) continue;
     const k = classFor(n);
     const grow = !n && GROWING.has(name);
         const el = `<path d="${d}" class="land k${k}${grow ? ' grow' : ''}"${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
     if (n) bagPaths += el; else paths += el;
-    if (n) withBags.push([f, n, k]);
+    if (rawN) withBags.push([f, rawN, k]);
   }
 
   // ---- furniture + labels share one collision list
@@ -168,8 +185,17 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     }
     return out;
   };
-  let labels = '', hits = '';
-  for (const it of items) {
+  let labels = '', hits = '', bubbles = '', key = '';
+  if (WORLD && items.length) {
+    const maxN = Math.max(...items.map((i) => i.n));
+    bubbles = items.slice().sort((a, b) => b.n - a.n).map((it) => {
+      const r = circleRadius(it.n, maxN, width), x = it.x.toFixed(1), y = it.y.toFixed(1), nm = it.f.properties.NAME_EN;
+      return `<circle class="pc" cx="${x}" cy="${y}" r="${r.toFixed(1)}"/>${r >= 8.5 ? `<text class="pc-n" x="${x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle">${it.n}</text>` : ''}`
+        + `<circle class="hit" cx="${x}" cy="${y}" r="${Math.max(r, 15).toFixed(1)}" data-country="${esc(nm)}" role="button" tabindex="0" aria-label="${esc(shortName(nm))}, ${it.n} bag${it.n > 1 ? 's' : ''}"/>`;
+    }).join('');
+    key = circleKey(maxN, width);
+  }
+  for (const it of WORLD ? [] : items) {
     const { x, y, n, k, name } = it;
     hits += `<circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15" data-country="${esc(it.f.properties.NAME_EN)}" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"/>`;
     const [[bx0], [bx1]] = path.bounds(it.f);
@@ -189,8 +215,8 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}" class="lab ${pick.leader ? 'out' : 't' + k}${NOT_COUNTRY.has(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
   }
 
-  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${furniture}${labels}${hits}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET) : ''}</svg>`;
-  return { svg, width, height };
+  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${furniture}${labels}${hits}${bubbles}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET) : ''}</svg>`;
+  return { svg, width, height, key };
 }
 
 const HAWAII_EXTENT = [-160.6, 18.8, -154.7, 22.4];
