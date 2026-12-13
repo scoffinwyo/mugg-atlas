@@ -589,7 +589,7 @@ async function mapView() {
 
   view.replaceChildren(h('h1', {}, 'Map'), seg,
     chips,
-    h('section', { class: 'mapcard' }, h('h3', { class: current.id === 'world' ? 'caps' : null }, current.title), current.sub ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, current.sub) : h('div', { style: 'height:8px' }), legend, holder,
+    h('section', { class: 'mapcard' }, h('h3', {}, current.title), current.sub ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, current.sub) : h('div', { style: 'height:8px' }), legend, holder,
       h('div', { class: 'credit' }, `${CREDIT} · ${current.projLabel}`)),
     bags.length ? null : h('p', { class: 'muted' }, 'No bags yet. Add some, or load sample bags in Settings, to see countries fill in.'));
 }
