@@ -1,6 +1,6 @@
 import './styles.css';
 import { getAllBags, getBag, putBag, deleteBag, deleteSampleBags, uid, getMeta, putMeta, delMeta, getAllShops, getShop, putShop, deleteShop, deleteSampleShops } from './db.js';
-import { searchCities, searchOSM, OSM_CREDIT } from './places.js';
+import { searchCities, searchOSM, localShops, OSM_CREDIT } from './places.js';
 import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor, photoDate } from './photos.js';
@@ -803,6 +803,7 @@ async function shopFormView(editId) {
   document.body.classList.add('sticky-save');
   const existing = editId ? await getShop(editId) : null;
   if (editId && !existing) return go('#/shops');
+  const savedShops = (await getAllShops()).filter((s) => s.id !== editId);
   const today = new Date().toISOString().slice(0, 10);
   const blank = { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
   const draft = !editId && sessionStorage.getItem('quietRestoreShop') !== '1' ? await getMeta('shopDraft') : null;
@@ -827,28 +828,35 @@ async function shopFormView(editId) {
   let timer = 0, ctl = null;
   const chosen = () => d.name && d.city;
 
+  const showList = (list) => results.replaceChildren(...list.map((r) => h('button', { type: 'button', class: 'rrow', onClick: () => choose(r) },
+    h('b', {}, r.name), h('span', { class: 'muted' }, [r.address || r.city, r.country === 'United States of America' ? 'USA' : r.country].filter(Boolean).join(' · ')))));
+  const noMatch = (q) => ['No match. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; d.name = d.name || q; drawIdentity(); } }, 'Enter It Yourself')];
   const findIn = h('input', { type: 'search', placeholder: 'Shop name and city', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'search', 'aria-label': 'Find the shop', onInput: (e) => {
     clearTimeout(timer); ctl?.abort();
     const q = e.target.value.trim();
     results.hidden = true; status.replaceChildren();
     if (q.length < 3) return;
+    const local = localShops(q, savedShops); // saved and known shops show at once, even offline
+    if (local.length) { showList(local); results.hidden = false; }
     status.textContent = 'Searching…';
     timer = setTimeout(async () => {
       ctl = new AbortController();
       try {
-        const list = await searchOSM(q, ctl.signal);
-        results.replaceChildren(...list.map((r) => h('button', { type: 'button', class: 'rrow', onClick: () => choose(r) },
-          h('b', {}, r.name), h('span', { class: 'muted' }, [r.address, r.country === 'United States of America' ? 'USA' : r.country].filter(Boolean).join(' · ')))));
+        const net = await searchOSM(q, ctl.signal);
+        const key = (r) => `${r.name.toLowerCase()}|${(r.city || '').toLowerCase()}`;
+        const have = new Set(local.map(key));
+        const list = [...local, ...net.filter((r) => !have.has(key(r)))].slice(0, 7);
+        showList(list);
         results.hidden = !list.length;
-        status.replaceChildren(...(list.length ? [] : ['No match. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; d.name = d.name || q; drawIdentity(); } }, 'Enter It Yourself')]));
+        status.replaceChildren(...(list.length ? [] : noMatch(q)));
       } catch (err) {
         if (err.name === 'AbortError') return;
-        status.replaceChildren('Search needs the internet. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; drawIdentity(); } }, 'Enter It Yourself'));
+        status.replaceChildren(...(local.length ? ['Search needs the internet. Showing saved places. '] : ['Search needs the internet. ']), h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; drawIdentity(); } }, 'Enter It Yourself'));
       }
     }, 900);
   } });
   function choose(r) {
-    Object.assign(d, { name: r.name, city: r.city, country: r.country, address: r.address, lat: r.lat, lon: r.lon, locSource: 'osm' });
+    Object.assign(d, { name: r.name, city: r.city, country: r.country, address: r.address, lat: r.lat, lon: r.lon, locSource: r.approx ? 'city' : 'osm' });
     touch(); drawIdentity();
   }
   function clearShop() {

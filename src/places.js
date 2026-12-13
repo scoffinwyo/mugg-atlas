@@ -3,6 +3,7 @@
 //     at most one request per second, no bulk lookups, one request at a time, results cached for the session.
 //  2. A bundled list of cities (Natural Earth populated places) for when search finds nothing or there is no signal.
 import cities from './geo/cities.json';
+import knownShops from './geo/known-shops.json';
 import { placeCountry } from './countries.js';
 
 const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -124,4 +125,19 @@ function fromOSM(r) {
     lat: parseFloat(r.lat),
     lon: parseFloat(r.lon)
   };
+}
+
+/** Shops already saved on this phone, plus a short list of known shops that the map data does not have.
+ *  Works offline and instantly. Known shops that have no exact spot pin at the center of their city. */
+export function localShops(query, saved = []) {
+  const q = String(query || '').trim();
+  if (q.length < 3) return [];
+  const pool = [
+    ...saved.filter((s) => s.name && s.city).map((s) => ({ name: s.name, city: s.city, country: s.country || '', address: s.address || '', lat: s.lat, lon: s.lon, approx: s.locSource === 'city', cafe: true })),
+    ...knownShops.map((s) => ({ ...s, address: '', cafe: true }))
+  ].filter((r) => isFinite(r.lat) && isFinite(r.lon));
+  const seen = new Set();
+  return pool.map((r) => ({ ...r, s: score(q, r) })).filter((r) => r.s >= 2).sort((a, b) => b.s - a.s)
+    .filter((r) => { const k = norm(r.name) + '|' + norm(r.city); return !seen.has(k) && seen.add(k); })
+    .slice(0, 3).map(({ s: _s, cafe: _c, ...r }) => r);
 }
