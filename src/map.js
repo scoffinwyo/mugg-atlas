@@ -15,11 +15,11 @@ const GROWING = new Set(COUNTRY_LIST.filter((x) => x.c).map((x) => neName(x.n)))
 export const VIEWS = [
   { id: 'world', title: 'The Coffee Belt', chip: 'WORLD', sub: '', extent: [-120, -45, 158, 45],
     projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
-  { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29],
+  { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], aspect: 0.9,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
-  { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38],
+  { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38], aspect: 0.9,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]), centerLon: 21 },
-  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 30], hawaiiInset: true,
+  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -24, 158, 38], aspect: 0.9, hawaiiInset: true,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-112, 0]), centerLon: 112 }
 ];
 
@@ -79,12 +79,14 @@ function labelPoint(feature, path) {
 export const circleRadius = (n, maxN, width) => Math.max(4, Math.min(22, width * 0.047) * Math.sqrt(n / maxN));
 /** counts: Map<Natural Earth name, bags>. Returns { svg, width, height }. */
 export function renderMap(view, features, counts, width = 360, maxHeight = 600) {
+  const WORLD = view.id === 'world';
   const pts = extentPoints(view.extent);
   const aspect = (() => {
     const b = geoPath(view.make().fitWidth(1000, pts)).bounds(pts);
     return (b[1][1] - b[0][1]) / (b[1][0] - b[0][0]);
   })();
-  const height = Math.round(Math.min(Math.max(width * aspect, 120), width * 1.15, maxHeight));
+  // the three regional maps share one aspect ratio so they sit alike on the page; the world keeps its own
+  const height = Math.round(Math.min(Math.max(width * (view.aspect ?? aspect), 120), width * 1.15, maxHeight));
   const pad = 6;
   const proj = view.make().fitExtent([[pad, pad], [width - pad, height - pad]], pts).clipExtent([[0, 0], [width, height]]);
   const path = geoPath(proj);
@@ -102,11 +104,11 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     for (let lon = lo; lon <= hi; lon += 1) { north.push([lon, TROPIC]); south.push([lon, -TROPIC]); }
     bandD = path({ type: 'Polygon', coordinates: [[...north, ...south.reverse(), north[0]]] }) || '';
   }
-  const belt = bandD ? `<path class="belt" d="${bandD}"/>` : '';
+  // the belt band and the fade outside it are drawn on the world view only; the regional maps stay plain
+  const belt = WORLD && bandD ? `<path class="belt" d="${bandD}"/>` : '';
   // everything outside the belt is faded back so the coffee region is the clearest part of the map
-  const fades = `<path class="fade" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z ${bandD}"/>`;
+  const fades = WORLD ? `<path class="fade" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z ${bandD}"/>` : '';
 
-  const WORLD = view.id === 'world';
   let paths = '', bagPaths = '';
   const withBags = [];
   for (const f of features) {

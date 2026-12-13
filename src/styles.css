@@ -110,7 +110,7 @@ dl { margin: 0; } dt { font-size: 13px; color: var(--muted); margin-top: 14px; }
 .leader { stroke: var(--ink); stroke-width: .8; opacity: .7; }
 .leader-dot { fill: var(--ink); }
 .lab.inset-title { font-size: 10px; font-weight: 600; fill: var(--muted); stroke: none; }
-.inset-frame { stroke: var(--edge); stroke-width: 1; }
+.inset-frame { stroke: var(--control-edge); stroke-width: 1; }
 .legend { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 0 0 16px; }
 .legend i { display: inline-block; width: 18px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 1px solid var(--edge); }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top-left-radius: 20px; border-top-right-radius: 20px; border: 1px solid var(--line); padding: 18px 18px calc(env(safe-area-inset-bottom) + 20px); z-index: 20; max-height: 70vh; overflow: auto; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
