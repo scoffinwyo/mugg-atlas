@@ -638,81 +638,118 @@ async function shopFormView(editId) {
   const existing = editId ? await getShop(editId) : null;
   if (editId && !existing) return go('#/map');
   const today = new Date().toISOString().slice(0, 10);
-  const d = existing ? { ...existing, date: { ...(existing.date || { value: null, precision: 'unknown' }) } }
-    : { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
+  const blank = { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
+  const draft = !editId && sessionStorage.getItem('quietRestoreShop') !== '1' ? await getMeta('shopDraft') : null;
+  const restored = !!(draft && (draft.name || draft.city || draft.notes));
+  const d = existing ? { ...existing, date: { ...(existing.date || { value: null, precision: 'unknown' }) } } : restored ? { ...blank, ...draft, date: { ...blank.date, ...(draft.date || {}) } } : { ...blank };
   let photo = existing?.photo;
-  let dirty = false;
-  const touch = () => { dirty = true; };
+  let dirty = false, draftTimer = 0, manual = false;
+  const touch = () => {
+    dirty = true;
+    if (editId) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => { if (d.name || d.city || d.notes) putMeta('shopDraft', { ...d }); }, 400);
+  };
 
-  const errBox = h('div', { class: 'errbox', role: 'alert', hidden: true });
+  const errBox = h('div', { class: 'form-err', role: 'alert', hidden: true });
   const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; if (m) errBox.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
-  const picker = photoSlot({ label: 'Photo', hero: true, blob: photo, onChange: (b) => { photo = b; touch(); } });
-
-  /* --- find the shop (OpenStreetMap), only after typing stops --- */
-  const results = h('div', { class: 'cpick-list', hidden: true });
-  const status = h('div', { class: 'muted hint', style: 'margin-top:8px', 'aria-live': 'polite' });
+  /* --- 1. which shop: search first, or type it in --- */
+  const identity = h('div', { class: 'f' });
+  const results = h('div', { class: 'rlist', hidden: true });
+  const status = h('div', { class: 'muted hint rstatus', 'aria-live': 'polite' });
   let timer = 0, ctl = null;
-  const findIn = h('input', { placeholder: 'Shop name and city', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'search', 'aria-label': 'Find the shop', onInput: (e) => {
+  const chosen = () => d.name && d.city;
+
+  const findIn = h('input', { type: 'search', placeholder: 'Shop name and city', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'search', 'aria-label': 'Find the shop', onInput: (e) => {
     clearTimeout(timer); ctl?.abort();
     const q = e.target.value.trim();
-    results.hidden = true; status.textContent = '';
+    results.hidden = true; status.replaceChildren();
     if (q.length < 3) return;
     status.textContent = 'Searching…';
     timer = setTimeout(async () => {
       ctl = new AbortController();
       try {
         const list = await searchOSM(q, ctl.signal);
-        status.textContent = list.length ? '' : 'No match. Type the name below and pick the city.';
-        results.replaceChildren(...list.map((r) => h('div', { class: 'cpick-opt shopopt', role: 'button', tabIndex: 0, onClick: () => choose(r) }, h('div', {}, h('b', {}, r.name), h('div', { class: 'muted hint' }, [r.address, r.country].filter(Boolean).join(' · '))))));
+        results.replaceChildren(...list.map((r) => h('button', { type: 'button', class: 'rrow', onClick: () => choose(r) },
+          h('b', {}, r.name), h('span', { class: 'muted' }, [r.address, r.country].filter(Boolean).join(' · ')))));
         results.hidden = !list.length;
+        status.replaceChildren(...(list.length ? [] : ['No match. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; d.name = d.name || q; drawIdentity(); } }, 'Enter It Yourself')]));
       } catch (err) {
         if (err.name === 'AbortError') return;
-        status.textContent = 'Search needs the internet. Type the name below and pick the city instead.';
+        status.replaceChildren('Search needs the internet. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; drawIdentity(); } }, 'Enter It Yourself'));
       }
     }, 900);
   } });
   function choose(r) {
     Object.assign(d, { name: r.name, city: r.city, country: r.country, address: r.address, lat: r.lat, lon: r.lon, locSource: 'osm' });
-    touch(); results.hidden = true; status.textContent = ''; findIn.value = '';
-    nameIn.value = d.name; drawCity();
+    touch(); drawIdentity();
+  }
+  function clearShop() {
+    Object.assign(d, { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '' });
+    manual = false; touch(); drawIdentity();
   }
 
-  const nameIn = h('input', { value: d.name, autocapitalize: 'words', onInput: (e) => { d.name = e.target.value; touch(); } });
-
-  /* --- city from the bundled list --- */
-  const cityBox = h('div', { class: 'cpick-box' });
-  const cityList = h('div', { class: 'cpick-list', hidden: true });
-  const cityIn = h('input', { placeholder: 'Start typing a city', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'City', onInput: (e) => {
+  const nameIn = h('input', { value: d.name, autocapitalize: 'words', autocomplete: 'off', 'aria-label': 'Shop name', onInput: (e) => { d.name = e.target.value; touch(); } });
+  const cityList = h('div', { class: 'rlist', hidden: true });
+  const cityIn = h('input', { type: 'search', placeholder: 'Start typing a city', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'City', onInput: (e) => {
     const m = searchCities(e.target.value);
-    cityList.replaceChildren(...m.map((c) => h('div', { class: 'cpick-opt', role: 'button', onClick: () => {
-      Object.assign(d, { city: c[0], country: c[1], lat: c[2], lon: c[3], locSource: 'city', address: '' }); touch(); cityList.hidden = true; drawCity();
-    } }, `${c[0]}, ${c[1]}`)));
+    cityList.replaceChildren(...m.map((c) => h('button', { type: 'button', class: 'rrow', onClick: () => {
+      Object.assign(d, { city: c.name, country: c.country, lat: c.lat, lon: c.lon, locSource: 'city', address: '' }); touch(); drawIdentity();
+    } }, h('b', {}, c.name), h('span', { class: 'muted' }, c.country))));
     cityList.hidden = !m.length;
   } });
-  function drawCity() {
-    cityBox.replaceChildren(d.city
-      ? h('div', { class: 'chips' }, h('span', { class: 'chip on' }, shopPlace(d), h('button', { type: 'button', class: 'x linkbtn', 'aria-label': 'Change city', onClick: () => { Object.assign(d, { city: '', country: '', lat: null, lon: null, locSource: '' }); touch(); drawCity(); } }, ' ✕')), d.address ? h('div', { class: 'muted hint', style: 'width:100%' }, d.address) : null)
-      : [cityIn, cityList]);
-  }
-  drawCity();
 
-  /* --- one tap order --- */
+  function drawIdentity() {
+    if (chosen() && !(manual && d.locSource !== 'osm' && !d.city)) {
+      identity.replaceChildren(
+        h('span', { class: 'lbl' }, 'Shop'),
+        h('div', { class: 'shopcard' },
+          h('div', { class: 'shopcard-main' },
+            h('div', { class: 'shopcard-name', 'data-raw': 'true' }, d.name),
+            h('div', { class: 'muted' }, d.address ? `${d.address}${d.country ? ', ' + shopPlace({ country: d.country }) : ''}` : shopPlace(d)),
+            d.locSource === 'city' ? h('div', { class: 'muted hint' }, 'The pin goes at the center of the city.') : null),
+          h('button', { type: 'button', class: 'pill quiet', onClick: clearShop }, 'Change')));
+    } else if (manual) {
+      identity.replaceChildren(
+        h('span', { class: 'lbl' }, 'Shop'),
+        h('label', { class: 'f tight' }, h('span', {}, 'Shop Name'), nameIn),
+        h('div', { class: 'f tight' }, h('span', { class: 'lbl' }, 'City'),
+          d.city
+            ? h('div', { class: 'chips' }, h('span', { class: 'chip on' }, shopPlace(d), h('button', { type: 'button', class: 'x linkbtn', 'aria-label': 'Change city', onClick: () => { Object.assign(d, { city: '', country: '', lat: null, lon: null, locSource: '' }); touch(); drawIdentity(); } }, ' ✕')))
+            : [h('div', { class: 'cpick-box' }, cityIn), cityList, h('div', { class: 'muted hint' }, 'Pick from the list so the shop lands on the map.')]),
+        h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = false; drawIdentity(); } }, 'Search Instead'));
+    } else {
+      identity.replaceChildren(
+        h('label', { class: 'lbl', for: 'shopfind' }, 'Find the Shop'),
+        h('div', { class: 'cpick-box' }, findIn),
+        status, results,
+        h('div', { class: 'rfoot' },
+          h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; drawIdentity(); } }, 'Enter It Yourself'),
+          h('span', { class: 'muted hint' }, OSM_CREDIT)));
+      findIn.id = 'shopfind';
+    }
+  }
+  drawIdentity();
+
+  /* --- 2. the visit --- */
+  const picker = photoSlot({ label: 'Photo', hint: 'Optional', blob: photo, onChange: (b) => { photo = b; touch(); } });
   const orderBox = h('div');
   const drawOrder = () => orderBox.replaceChildren(
-    h('div', { class: 'chips' }, DRINKS.map((o) => h('button', { type: 'button', class: 'chip' + (d.order === o ? ' on' : ''), 'aria-pressed': String(d.order === o), onClick: () => { d.order = d.order === o ? '' : o; touch(); drawOrder(); } }, o))),
-    d.order === 'Other' ? h('input', { style: 'margin-top:10px', placeholder: 'What did he order?', value: d.orderOther || '', onInput: (e) => { d.orderOther = e.target.value; touch(); } }) : null);
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'What he ordered' }, DRINKS.map((o) => h('button', { type: 'button', class: 'chip' + (d.order === o ? ' on' : ''), 'aria-pressed': String(d.order === o), onClick: () => { d.order = d.order === o ? '' : o; touch(); drawOrder(); } }, o))),
+    d.order === 'Other' ? h('input', { style: 'margin-top:10px', placeholder: 'What did he order?', value: d.orderOther || '', 'aria-label': 'What he ordered', onInput: (e) => { d.orderOther = e.target.value; touch(); } }) : null);
   drawOrder();
 
   const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save Changes' : 'Save Shop');
   async function save() {
     d.name = (d.name || '').trim();
-    if (!d.name) return showErr('Add the shop’s name.');
+    if (!d.name) return showErr('Find the shop, or enter its name, to save it.');
     if (!d.city) return showErr('Pick the city so the shop can go on the map.');
     saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; showErr('');
     try {
       const shop = { ...(existing || {}), ...d, id: existing?.id || uid(), created: existing?.created || Date.now(), photo };
       await putShop(shop);
+      clearTimeout(draftTimer); await delMeta('shopDraft');
       toast(editId ? 'Saved' : 'Shop added');
       sessionStorage.setItem('mapMode', 'shops');
       go(`#/shop/${shop.id}`);
@@ -723,18 +760,16 @@ async function shopFormView(editId) {
   }
 
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit shop' : 'Add a Shop'),
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit Shop' : 'Add a Shop'),
       h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(editId ? `#/shop/${editId}` : '#/map'); } }, 'Cancel')),
+    restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('shopDraft'); sessionStorage.setItem('quietRestoreShop', '1'); await shopFormView(); sessionStorage.removeItem('quietRestoreShop'); } }, 'Start Over')) : null,
     errBox,
+    identity,
     picker,
-    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Find the shop'), h('div', { class: 'cpick-box' }, findIn, results), status,
-      h('div', { class: 'muted hint credit-osm' }, 'Search by ', OSM_CREDIT)),
-    h('label', { class: 'f' }, h('span', {}, 'Shop name'), nameIn),
-    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'City'), cityBox),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; touch(); })),
-    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'What he ordered'), orderBox),
-    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the visit'), dateField(d.date, touch)),
-    h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { value: d.notes || '', onInput: (e) => { d.notes = e.target.value; touch(); } })),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the Visit'), dateField(d.date, touch)),
+    h('div', { class: 'f' }, orderBox),
+    h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { rows: 3, value: d.notes || '', onInput: (e) => { d.notes = e.target.value; touch(); } })),
     h('div', { class: 'savebar' }, saveBtn));
 }
 

@@ -331,3 +331,18 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .intro h1 { margin-bottom: 12px; }
 .intro-links { gap: 8px; }
 .intro-links .chip { white-space: nowrap; font-size: 14px; min-height: 38px; }
+
+/* ---------- add a shop ---------- */
+.rlist { margin-top: 8px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
+.rlist[hidden] { display: none; }
+.rrow { width: 100%; min-height: 58px; padding: 10px 16px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; font: inherit; color: var(--ink); cursor: pointer; }
+.rrow:first-child { border-top: 0; }
+.rrow:active, .rrow:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.rrow .muted { font-size: 14px; font-weight: 400; }
+.rstatus { margin-top: 8px; min-height: 0; }
+.rstatus:empty { display: none; }
+.rfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.shopcard { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.shopcard-name { font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; margin-bottom: 4px; }
+.shopcard .pill { flex: none; }
+.f.tight { margin-top: 14px; }
