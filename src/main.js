@@ -298,13 +298,12 @@ async function homeView() {
 
   const intro = h('header', { class: 'intro' },
     h('h1', {}, 'Mugg Coffee Atlas'),
-    h('p', { class: 'intro-lead' }, 'Save every coffee bag with a photo, then see where it came from and what you liked.'),
     h('nav', { class: 'chips intro-links', 'aria-label': 'What you can do here' },
-      h('a', { class: 'btn chip', href: '#/add' }, 'Add a bag'),
-      h('a', { class: 'btn chip', href: '#/bags' }, 'Browse bags'),
-      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'beans') }, 'Bean map'),
-      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'shops') }, 'Coffee shops'),
-      h('a', { class: 'btn chip', href: '#/settings' }, 'Back up')));
+      h('a', { class: 'btn chip', href: '#/add' }, 'Add a Bag'),
+      h('a', { class: 'btn chip', href: '#/bags' }, 'Browse Bags'),
+      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'beans') }, 'Bean Map'),
+      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'shops') }, 'Coffee Shops'),
+      h('a', { class: 'btn chip', href: '#/settings' }, 'Back Up')));
   view.replaceChildren(
     intro,
     hero,
@@ -316,7 +315,7 @@ async function homeView() {
       card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl),
       card('Top Flavor Notes', 'How many bags carry each note, colored by coffee region', gridEl)
     ] : null,
-    h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a bag'))
+    h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a Bag'))
   );
   fitStats();
   document.fonts?.ready.then(fitStats);
@@ -390,8 +389,8 @@ async function formView(editId) {
   const frontPicker = photoSlot({ label: 'Photograph the bag', hint: 'Take a photo or choose one', blob: photos.front, required: true, hero: true, onChange: (b) => { photos.front = b; saveDraft(); showErr(''); } });
   // Optional photos stay out of the way until asked for: the back of the bag, and any paper insert that came with the coffee.
   const OPT = [
-    { key: 'back', pill: 'Add back of bag', label: 'Back of bag', hint: 'Roast notes, origin details' },
-    { key: 'insert', pill: 'Add paper insert', label: 'Paper insert', hint: 'The card or note that came with the coffee' }
+    { key: 'back', pill: 'Add Back of Bag', label: 'Back of bag', hint: 'Roast notes, origin details' },
+    { key: 'insert', pill: 'Add Paper Insert', label: 'Paper insert', hint: 'The card or note that came with the coffee' }
   ];
   const optOpen = { back: !!photos.back, insert: !!photos.insert };
   const optWrap = h('div', { class: 'optwrap' });
@@ -447,7 +446,7 @@ async function formView(editId) {
   drawDate();
 
   /* --- save --- */
-  const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save changes' : 'Save bag');
+  const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save Changes' : 'Save Bag');
   async function save() {
     if (!photos.front) { frontPicker.setError(true); showErr('Add a front photo to save this bag.'); return; }
     const bad = d.origins.filter((o) => canonicalCountry(o) !== o);
@@ -462,13 +461,13 @@ async function formView(editId) {
       if (editId) { toast('Saved'); return go(`#/bag/${bag.id}`); }
       toast('Bag added'); go(`#/bag/${bag.id}`);
     } catch (e) {
-      console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save changes' : 'Save bag';
+      console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save Changes' : 'Save Bag';
       showErr('Could not save. Your entries are still here, so try again. If the phone is out of space, export a backup and clear room.');
     }
   }
 
   const hasDetails = editId && (d.region || d.flavors.length || d.boughtAt || d.notes || d.buyAgain);
-  const details = h('details', { class: 'more', open: hasDetails || restored }, h('summary', {}, 'More details'),
+  const details = h('details', { class: 'more', open: hasDetails || restored }, h('summary', {}, 'More Details'),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Tasting notes'), chipsInput({ values: d.flavors, top: FLAVORS_TOP, more: FLAVORS_MORE, placeholder: 'Add your own note, then Return', onChange: (v) => { d.flavors = v; saveDraft(); } })),
     h('label', { class: 'tgl-row' }, h('span', {}, 'Would buy again'), h('input', { type: 'checkbox', role: 'switch', class: 'tgl', checked: d.buyAgain, onChange: (e) => { d.buyAgain = e.target.checked; saveDraft(); } })),
     h('label', { class: 'f' }, h('span', {}, 'Region'), h('input', { value: d.region, autocapitalize: 'words', onInput: (e) => { d.region = e.target.value; saveDraft(); } })),
@@ -476,8 +475,8 @@ async function formView(editId) {
     h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { value: d.notes, onInput: (e) => { d.notes = e.target.value; saveDraft(); } })));
 
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit bag' : 'Add a bag'), editId ? h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(`#/bag/${editId}`); } }, 'Cancel') : null),
-    restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('draft'); formView(); } }, 'Start over')) : null,
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit bag' : 'Add a Bag'), editId ? h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(`#/bag/${editId}`); } }, 'Cancel') : null),
+    restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('draft'); formView(); } }, 'Start Over')) : null,
     errBox,
     frontPicker,
     optWrap,
@@ -504,11 +503,11 @@ async function detailView(id) {
     h('div', { class: 'muted' }, b.roaster && b.name ? b.roaster : ''),
     h('div', { style: 'margin:8px 0' }, stars(b.rating), b.buyAgain ? '  · would buy again' : ''),
     b.flavors?.length ? h('div', { class: 'chips', style: 'margin:12px 0' }, b.flavors.map((f) => h('span', { class: 'chip', style: 'display:inline-flex;align-items:center' }, f))) : null,
-    b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear note')) : null,
+    b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear Note')) : null,
     h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
       row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
       row('Date', fmtDate(b.date)), row('Bought at', b.boughtAt), row('Notes', b.notes))),
-    h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete bag'));
+    h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete Bag'));
 }
 
 
@@ -705,7 +704,7 @@ async function shopFormView(editId) {
     d.order === 'Other' ? h('input', { style: 'margin-top:10px', placeholder: 'What did he order?', value: d.orderOther || '', onInput: (e) => { d.orderOther = e.target.value; touch(); } }) : null);
   drawOrder();
 
-  const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save changes' : 'Save shop');
+  const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save Changes' : 'Save Shop');
   async function save() {
     d.name = (d.name || '').trim();
     if (!d.name) return showErr('Add the shop’s name.');
@@ -718,13 +717,13 @@ async function shopFormView(editId) {
       sessionStorage.setItem('mapMode', 'shops');
       go(`#/shop/${shop.id}`);
     } catch (e) {
-      console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save changes' : 'Save shop';
+      console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save Changes' : 'Save Shop';
       showErr('Could not save. Your entries are still here, so try again.');
     }
   }
 
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit shop' : 'Add a shop'),
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit shop' : 'Add a Shop'),
       h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(editId ? `#/shop/${editId}` : '#/map'); } }, 'Cancel')),
     errBox,
     picker,
@@ -755,7 +754,7 @@ async function shopDetailView(id) {
       order ? [h('dt', {}, 'Ordered'), h('dd', {}, order)] : null,
       s.address ? [h('dt', {}, 'Address'), h('dd', {}, s.address)] : null,
       s.notes ? [h('dt', {}, 'Notes'), h('dd', {}, s.notes)] : null),
-    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted'); go('#/map'); } } }, 'Delete shop'));
+    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted'); go('#/map'); } } }, 'Delete Shop'));
 }
 
 /** Shops mode of the Map tab. */
@@ -798,7 +797,7 @@ async function shopsMapView(seg) {
       h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, shops.length ? `${plural(shops.length, 'shop')} · ${plural(cities, 'city').replace('citys', 'cities')} · ${plural(countries, 'country').replace('countrys', 'countries')}` : 'No shops yet.'),
       holder,
       h('div', { class: 'credit' }, `${CREDIT} · ${current.projLabel} · ${OSM_ATTRIBUTION}`)),
-    h('a', { class: 'btn primary block', href: '#/shop-add', style: 'margin-top:16px' }, 'Add a shop'),
+    h('a', { class: 'btn primary block', href: '#/shop-add', style: 'margin-top:16px' }, 'Add a Shop'),
     shops.length ? null : h('p', { class: 'muted' }, 'Add a shop, or load sample shops in Settings, to see pins appear.'));
 }
 
@@ -821,15 +820,15 @@ async function settingsView() {
     h('h2', {}, 'Backup'),
     h('div', { class: 'card' },
       h('p', { style: 'margin-top:0' }, `${bags.length} bag${bags.length === 1 ? '' : 's'} on this phone. A backup is one file with all bags, shops and photos. Save it to iCloud Drive or Files from the share sheet.`),
-      h('button', { class: 'primary block', onClick: async () => { const r = await exportBackup(); if (r !== 'cancelled') toast('Backup ready'); } }, 'Export backup'),
-      h('button', { class: 'block', style: 'margin-top:12px', onClick: () => fileIn.click() }, 'Import backup'), fileIn),
+      h('button', { class: 'primary block', onClick: async () => { const r = await exportBackup(); if (r !== 'cancelled') toast('Backup ready'); } }, 'Export Backup'),
+      h('button', { class: 'block', style: 'margin-top:12px', onClick: () => fileIn.click() }, 'Import Backup'), fileIn),
     h('h2', {}, 'Sample data (for testing)'),
     h('div', { class: 'card' },
       h('p', { style: 'margin-top:0' }, 'Sample bags are labelled “sample” and are kept separate from your real entries. Removing them never touches real bags.'),
-      h('button', { class: 'block', onClick: async () => { const n = await addSamples(); toast(`Added ${n} sample bags`); settingsView(); } }, 'Add sample bags'),
-      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`); settingsView(); } }, `Remove sample bags${sampleCount ? ` (${sampleCount})` : ''}`),
-      h('button', { class: 'block', style: 'margin-top:12px', onClick: async () => { const n = await addSampleShops(); toast(`Added ${n} sample shops`); settingsView(); } }, 'Add sample shops'),
-      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`); settingsView(); } }, `Remove sample shops${shopSamples ? ` (${shopSamples})` : ''}`)),
+      h('button', { class: 'block', onClick: async () => { const n = await addSamples(); toast(`Added ${n} sample bags`); settingsView(); } }, 'Add Sample Bags'),
+      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`); settingsView(); } }, `Remove Sample Bags${sampleCount ? ` (${sampleCount})` : ''}`),
+      h('button', { class: 'block', style: 'margin-top:12px', onClick: async () => { const n = await addSampleShops(); toast(`Added ${n} sample shops`); settingsView(); } }, 'Add Sample Shops'),
+      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`); settingsView(); } }, `Remove Sample Shops${shopSamples ? ` (${shopSamples})` : ''}`)),
     h('p', { class: 'muted', style: 'text-align:center;margin-top:28px;font-size:13px' }, 'Mugg Coffee Atlas · version 0.1'));
 }
 

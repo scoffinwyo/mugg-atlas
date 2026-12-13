@@ -327,7 +327,6 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 
 /* ---------- home intro ---------- */
 .intro { margin-bottom: 4px; }
-.intro h1 { margin-bottom: 6px; }
-.intro-lead { margin: 0 0 14px; color: var(--muted); font-size: 16px; line-height: 1.45; max-width: 34em; }
+.intro h1 { margin-bottom: 12px; }
 .intro-links { gap: 8px; }
 .intro-links .chip { white-space: nowrap; font-size: 14px; min-height: 38px; }
