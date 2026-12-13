@@ -3,7 +3,7 @@ import { getAllBags, getBag, putBag, deleteBag, deleteSampleBags, uid, getMeta, 
 import { searchCities, searchOSM, OSM_CREDIT } from './places.js';
 import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
-import { shrinkPhoto, urlFor } from './photos.js';
+import { shrinkPhoto, urlFor, photoDate } from './photos.js';
 import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
 import { exportBackup, importBackup } from './backup.js';
 import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
@@ -120,7 +120,7 @@ function photoSlot({ label, hint, blob, required, hero, onChange, onDismiss }) {
   const input = h('input', { type: 'file', accept: 'image/*', class: 'vh', tabIndex: -1, 'aria-hidden': 'true', onChange: async (e) => {
     const f = e.target.files[0]; if (!f) return;
     root.classList.add('busy'); root.classList.remove('err');
-    try { blob = await shrinkPhoto(f); onChange(blob); } catch { toast('Could not read that photo'); }
+    try { const when = await photoDate(f).catch(() => null); blob = await shrinkPhoto(f); onChange(blob, when); } catch { toast('Could not read that photo'); }
     root.classList.remove('busy'); input.value = ''; draw();
   } });
   const pick = () => input.click();
@@ -479,7 +479,11 @@ async function formView(editId, adv) {
   const showErr = (msg) => { errBox.textContent = msg; errBox.hidden = !msg; if (msg) errBox.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
   /* --- photos --- */
-  const frontPicker = photoSlot({ label: 'Photograph the bag', hint: 'Take a photo or choose one', blob: photos.front, required: true, hero: true, onChange: (b) => { photos.front = b; saveDraft(); showErr(''); } });
+  const frontPicker = photoSlot({ label: 'Photograph the bag', hint: 'Take a photo or choose one', blob: photos.front, required: true, hero: true, onChange: (b, when) => {
+    photos.front = b; showErr('');
+    if (when && !existing && !advCal && d.date.precision === 'day' && d.date.value === today && when !== today) { d.date.value = when; drawDate(); toast('Date set from the photo'); }
+    saveDraft();
+  } });
   // Optional photos stay out of the way until asked for: the back of the bag, and any paper insert that came with the coffee.
   const OPT = [
     { key: 'back', pill: 'Add Back of Bag', label: 'Back of bag', hint: 'Roast notes, origin details' },
@@ -720,6 +724,7 @@ function dateField(date, onChange) {
     }), h('div', { style: 'height:10px' }), field);
   };
   draw();
+  box.redraw = draw;
   return box;
 }
 
@@ -855,7 +860,12 @@ async function shopFormView(editId) {
   mapReady = true;
 
   /* --- 2. the visit --- */
-  const picker = photoSlot({ label: 'Photo', hint: 'Optional', blob: photo, onChange: (b) => { photo = b; touch(); } });
+  const dateBox = dateField(d.date, touch);
+  const picker = photoSlot({ label: 'Photo', hint: 'Optional', blob: photo, onChange: (b, when) => {
+    photo = b;
+    if (when && !existing && d.date.precision === 'day' && d.date.value === today && when !== today) { d.date.value = when; dateBox.redraw(); toast('Date set from the photo'); }
+    touch();
+  } });
   const orderBox = h('div');
   const drawOrder = () => orderBox.replaceChildren(
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Drink ordered' }, DRINKS.map((o) => h('button', { type: 'button', class: 'chip' + (d.order === o ? ' on' : ''), 'aria-pressed': String(d.order === o), onClick: () => { d.order = d.order === o ? '' : o; touch(); drawOrder(); } }, o))),
@@ -889,7 +899,7 @@ async function shopFormView(editId) {
     identity,
     mapBox,
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; touch(); })),
-    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the Visit'), dateField(d.date, touch)),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the Visit'), dateBox),
     h('div', { class: 'f' }, orderBox),
     h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { rows: 3, value: d.notes || '', onInput: (e) => { d.notes = e.target.value; touch(); } })),
     picker,
