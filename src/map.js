@@ -128,7 +128,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
   const placed = [];
   const hit = (b) => placed.some((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0);
   const inFrame = (b) => b.x0 >= 3 && b.x1 <= width - 3 && b.y0 >= 3 && b.y1 <= height - 3;
-  const INSET = { w: 104, h: 78, x: 6, y: height - 6 - 78 };
+  const INSET = { w: 104, h: 78, x: width - 6 - 104, y: 6 }; // top right
   if (view.hawaiiInset) placed.push({ x0: INSET.x, x1: INSET.x + INSET.w, y0: INSET.y, y1: INSET.y + INSET.h });
   let furniture = '';
   const tw = (t) => t.length * 6.2 + 4;
