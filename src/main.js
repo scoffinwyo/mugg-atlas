@@ -1,6 +1,6 @@
 import './styles.css';
 import { getAllBags, getBag, putBag, deleteBag, deleteSampleBags, uid, getMeta, putMeta, delMeta, getAllShops, getShop, putShop, deleteShop, deleteSampleShops } from './db.js';
-import { searchCities, searchOSM, OSM_CREDIT } from './places.js';
+import { searchCities, searchOSM, cityBounds, OSM_CREDIT } from './places.js';
 import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor, photoDate } from './photos.js';
@@ -855,6 +855,10 @@ async function shopFormView(editId) {
         marker.on('dragend', () => place(marker.getLatLng()));
       } else if (d.locSource !== 'pin') { lmap.setView([d.lat, d.lon], zoom); marker.setLatLng([d.lat, d.lon]); } // a tap keeps the view where it is
       setTimeout(() => lmap.invalidateSize(), 50);
+      if (d.locSource === 'city') { // show the whole city, not just its center point
+        const key = `${d.city}|${d.country}`;
+        cityBounds(d.city, d.country).then((b) => { if (b && lmap && d.locSource === 'city' && key === `${d.city}|${d.country}`) lmap.fitBounds(b, { padding: [10, 10], maxZoom: 14 }); }).catch(() => {});
+      }
     } catch (e) { console.error(e); mapNote.textContent = 'The map needs the internet. The shop will still save at the city.'; }
   }
   mapReady = true;

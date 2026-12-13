@@ -42,6 +42,23 @@ export async function searchOSM(query, signal) {
   return out;
 }
 
+const boundsCache = new Map();
+/** The extent of a city as [[south, west], [north, east]], or null. One request per city, cached. */
+export async function cityBounds(city, country) {
+  const q = [city, country].filter(Boolean).join(', ');
+  if (boundsCache.has(q)) return boundsCache.get(q);
+  const wait = Math.max(0, lastRequest + 1100 - Date.now());
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  lastRequest = Date.now();
+  const params = new URLSearchParams({ q, format: 'jsonv2', limit: '1', 'accept-language': 'en' });
+  const res = await fetch('https://nominatim.openstreetmap.org/search?' + params, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error('Search unavailable');
+  const bb = (await res.json())[0]?.boundingbox?.map(parseFloat);
+  const out = bb && bb.length === 4 && bb.every(isFinite) ? [[bb[0], bb[2]], [bb[1], bb[3]]] : null;
+  boundsCache.set(q, out);
+  return out;
+}
+
 function fromOSM(r) {
   const a = r.address || {};
   const city = a.city || a.town || a.village || a.municipality || a.suburb || a.county || a.state || '';
