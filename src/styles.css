@@ -117,7 +117,7 @@ dl { margin: 0; } dt { font-size: 13px; color: var(--muted); margin-top: 14px; }
 .sheet-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.3); z-index: 19; }
 .sheet .bagrow { display: flex; gap: 12px; align-items: center; text-decoration: none; color: inherit; padding: 8px 0; border-top: 1px solid var(--line); }
 .sheet .bagrow img { width: 52px; height: 68px; object-fit: cover; border-radius: 8px; background: var(--line); }
-:root { --sea: #120e0c; --land: #2e2620; --grow: #4d4137; --edge: #2e2620; --edge-k: #2e2620; --halo: rgba(18,14,12,.85); --k1: #feedde; --k2: #fdbe85; --k3: #fd8d3c; --k4: #d94701; }
+:root { --sea: #120e0c; --land: #2e2620; --grow: #4d4137; --edge: #2e2620; --edge-k: #2e2620; --halo: rgba(18,14,12,.85); --k1: #fdbe85; --k2: #fd8d3c; --k3: #ec6a10; --k4: #cc4c02; }
 .lab.t1, .lab.t2, .lab.t3 { fill: #1a0f06; }
 .lab.t4 { fill: #fff; }
 

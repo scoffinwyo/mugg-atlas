@@ -1,6 +1,5 @@
 // One world map (Natural Earth projection) showing the coffee belt. Pure functions: data in, SVG string out.
 import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
-import { geoCylindricalEqualArea } from 'd3-geo-projection';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
 
 export const CREDIT = 'Made with Natural Earth';
@@ -14,14 +13,14 @@ const GROWING = new Set(COUNTRY_LIST.filter((x) => x.c).map((x) => neName(x.n)))
 
 // The world, then a zoom for each growing region. Same map and projection, just closer.
 export const VIEWS = [
-  { id: 'world', title: 'The Coffee Belt', chip: 'World', sub: '', extent: [-180, -56, 180, 74],
+  { id: 'world', title: 'The Coffee Belt', chip: 'World', sub: '', extent: [-120, -42, 170, 50],
     projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
   { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], hawaiiInset: true,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
   { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38],
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]), centerLon: 21 },
   { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 36],
-    projLabel: 'Cylindrical equal-area', make: () => geoCylindricalEqualArea().parallel(10).rotate([-113, 0]), centerLon: 113 }
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-112, -11]), centerLon: 112 }
 ];
 
 // Sequential classes, ColorBrewer logic: light = few bags, dark = many. Colours live in CSS (.k0..k4).
@@ -109,6 +108,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
   const withBags = [];
   for (const f of features) {
     const name = f.properties.NAME_EN, n = counts.get(name) || 0;
+    if (view.id === 'world' && name === 'Hawaii') continue; // Hawaii is too small to read on the world map
     const d = path(f);
     if (!d) continue;
     const k = classFor(n);
