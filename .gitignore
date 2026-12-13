@@ -13,3 +13,7 @@ bags-starter.xlsx
 photos/
 starter-backup.json
 *.xlsx
+shop photos/
+new-photos-backup.json
+*.heic
+*.HEIC
