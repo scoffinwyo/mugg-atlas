@@ -7,14 +7,31 @@ export async function shrinkPhoto(file, maxSide = 1600, quality = 0.82) {
   canvas.width = w; canvas.height = h;
   canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h);
   bitmap.close?.();
-  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Could not read photo'))), 'image/jpeg', quality));
+  const raw = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Could not read photo'))), 'image/jpeg', quality));
+  return new Blob([await raw.arrayBuffer()], { type: 'image/jpeg' }); // a plain in-memory copy with an explicit type, safest to store
 }
 
-const urls = new Map();
+const urls = new Map(), byUrl = new Map();
 export function urlFor(blob) {
   if (!blob) return '';
-  if (!urls.has(blob)) urls.set(blob, URL.createObjectURL(blob));
+  if (!urls.has(blob)) { const u = URL.createObjectURL(blob); urls.set(blob, u); byUrl.set(u, blob); }
   return urls.get(blob);
+}
+
+/** If a stored photo's blob link will not load (some phones do this with blobs read back from storage),
+ *  read the photo's bytes again and show it from a fresh copy instead of a broken image. */
+export function installImageRepair() {
+  document.addEventListener('error', async (e) => {
+    const img = e.target;
+    if (img?.tagName !== 'IMG' || !String(img.src).startsWith('blob:') || img.dataset.repaired) return;
+    img.dataset.repaired = '1';
+    const blob = byUrl.get(img.src);
+    if (!blob) return;
+    try {
+      const buf = await blob.arrayBuffer();
+      if (buf.byteLength) img.src = await blobToDataUrl(new Blob([buf], { type: blob.type || 'image/jpeg' }));
+    } catch { /* leave it; the page shows its placeholder styling */ }
+  }, true);
 }
 
 export const blobToDataUrl = (blob) => new Promise((res, rej) => {

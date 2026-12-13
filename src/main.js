@@ -3,7 +3,8 @@ import { getAllBags, getBag, putBag, deleteBag, deleteSampleBags, uid, getMeta, 
 import { searchCities, searchOSM, localShops, OSM_CREDIT } from './places.js';
 import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
-import { shrinkPhoto, urlFor, photoDate } from './photos.js';
+import { shrinkPhoto, urlFor, photoDate, installImageRepair } from './photos.js';
+installImageRepair();
 import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
 import { exportBackup, importBackup } from './backup.js';
 import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
