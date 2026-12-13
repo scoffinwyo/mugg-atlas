@@ -231,7 +231,7 @@ function renderHawaiiInset(features, counts, box) {
 // ---------------------------------------------------------------- shops map
 // Pins on the same Natural Earth world map. No belt styling here: the point is where the shops are.
 export const SHOP_VIEWS = [
-  { id: 'world', chip: 'WORLD', title: 'Coffee Shops Around the World', extent: [-180, -58, 180, 80] },
+  { id: 'world', chip: 'WORLD', title: 'Coffee Shops Visited', extent: [-180, -58, 180, 80] },
   { id: 'namerica', chip: 'North America', title: 'North America', extent: [-170, 5, -50, 72] },
   { id: 'lamerica', chip: 'Latin America', title: 'Latin America', extent: [-118, -56, -34, 33] },
   { id: 'europe', chip: 'Europe', title: 'Europe', extent: [-25, 34, 45, 72] },
