@@ -47,10 +47,25 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 let toastTimer;
-function toast(msg) {
-  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+function toast(msg, undo) { // a message; with an undo function it also offers an Undo button for a few seconds
+  const t = document.getElementById('toast');
+  t.replaceChildren(msg, ...(undo ? [h('button', { type: 'button', class: 'toast-undo', onClick: async () => { clearTimeout(toastTimer); t.classList.remove('show', 'has-undo'); await undo(); } }, 'Undo')] : []));
+  t.classList.toggle('has-undo', !!undo); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show', 'has-undo'), undo ? 8000 : 2400);
 }
+
+/** Step-by-step Undo for a form: remembers the state after each change; Undo goes back one step. */
+function formHistory(take, same, carried) {
+  const stack = carried || [take()];
+  let timer = 0;
+  const flush = () => { clearTimeout(timer); const s = take(); if (!same(s, stack[stack.length - 1])) stack.push(s); };
+  return {
+    stack, flush,
+    note() { clearTimeout(timer); timer = setTimeout(flush, 350); }, // typing counts as one step
+    back() { flush(); if (stack.length < 2) return null; stack.pop(); return stack[stack.length - 1]; }
+  };
+}
+const undoButton = (hist, apply) => h('button', { type: 'button', class: 'undo', 'aria-label': 'Undo the last change', onClick: () => { const s = hist.back(); if (!s) return toast('Nothing to undo'); apply(s); } }, 'Undo');
 const go = (hash) => { location.hash = hash; };
 const stars = (n) => h('span', { class: 'stars-static', 'aria-label': n ? `${n} of 5` : 'Not rated' }, n ? '★'.repeat(n) : '', n ? h('i', {}, '★'.repeat(5 - n)) : h('i', {}, '☆☆☆☆☆'));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -362,11 +377,6 @@ async function homeView() {
 
   /* hero: total bags, summary line, and a treemap of roaster (blocks) by origin (color) */
   const num = h('div', { class: 'hero-n' }, String(bags.length));
-  if (bags.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const t0 = performance.now();
-    const step = (t) => { const k = Math.min(1, (t - t0) / 800); num.textContent = String(Math.round(bags.length * (1 - (1 - k) ** 3))); if (k < 1 && num.isConnected) requestAnimationFrame(step); };
-    num.textContent = '0'; requestAnimationFrame(step);
-  }
   let legendItems = [];
   const legendEl = h('div', { class: 'hero-legend' });
   const tmHolder = h('div', { class: 'tm-holder' });
@@ -440,6 +450,12 @@ async function homeView() {
   );
   fitStats();
   document.fonts?.ready.then(fitStats);
+  // count up to the total, started only now that the number is on the page (and always ending on the real total)
+  if (bags.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const t0 = performance.now(), total = String(bags.length);
+    const step = (t) => { const k = Math.min(1, (t - t0) / 800); num.textContent = k < 1 ? String(Math.round(bags.length * (1 - (1 - k) ** 3))) : total; if (k < 1 && num.isConnected) requestAnimationFrame(step); else num.textContent = total; };
+    num.textContent = '0'; requestAnimationFrame(step);
+  }
 }
 
 async function shopsView() {
@@ -497,7 +513,7 @@ async function bagsView() {
   draw();
 }
 
-async function formView(editId, adv) {
+async function formView(editId, adv, carry) {
   renderTabs('add');
   document.body.classList.add('sticky-save');
   const existing = editId ? await getBag(editId) : null;
@@ -520,7 +536,8 @@ async function formView(editId, adv) {
   });
   let d, photos, restored = false;
   const snapPhotos = () => ({ front: photos.front, back: photos.back, insert: photos.insert });
-  if (existing) { d = structuredClone({ ...existing, photos: undefined }); photos = { front: existing.photos?.front, back: existing.photos?.back, insert: existing.photos?.insert }; }
+  if (carry) { d = carry.d; photos = carry.photos; }
+  else if (existing) { d = structuredClone({ ...existing, photos: undefined }); photos = { front: existing.photos?.front, back: existing.photos?.back, insert: existing.photos?.insert }; }
   else if (advCal) {
     const plan = advCal.lineup?.[adv.day] || {};
     d = { ...blank(), roaster: advCal.roaster || '', name: plan.name || '', origins: [...(plan.origins || [])], process: plan.process || '',
@@ -534,9 +551,15 @@ async function formView(editId, adv) {
   }
   d.origins = [...new Set((d.origins || []).map((o) => canonicalCountry(o) || o))]; // old spellings -> Natural Earth spelling
 
+  /* --- Undo: every change is a step you can go back --- */
+  const PK = ['front', 'back', 'insert'];
+  const hist = formHistory(() => ({ d: structuredClone(d), photos: { ...snapPhotos() } }), (a, b) => JSON.stringify(a.d) === JSON.stringify(b.d) && PK.every((k) => a.photos[k] === b.photos[k]), carry?.stack);
+  const undo = undoButton(hist, (s) => formView(editId, adv, { d: structuredClone(s.d), photos: { ...s.photos }, stack: hist.stack }));
+
   /* --- draft: new bags survive an accidental tab tap or an interruption --- */
   let draftTimer, dirty = false;
   const saveDraft = () => {
+    hist.note();
     if (editId || advCal) return;
     dirty = true; clearTimeout(draftTimer);
     draftTimer = setTimeout(() => { const has = photos.front || photos.back || photos.insert || d.roaster || d.name || d.origins.length || d.notes; if (has) putMeta('draft', { ...d, photos: snapPhotos() }); }, 400);
@@ -653,7 +676,7 @@ async function formView(editId, adv) {
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; saveDraft(); })),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the bag'), dateBox),
     details,
-    h('div', { class: 'savebar' }, saveBtn));
+    h('div', { class: 'savebar withundo' }, undo, saveBtn));
 }
 
 async function detailView(id) {
@@ -668,11 +691,11 @@ async function detailView(id) {
     h('div', { class: 'muted' }, b.roaster && b.name ? b.roaster : ''),
     h('div', { style: 'margin:8px 0' }, stars(b.rating), b.buyAgain ? '  · would buy again' : ''),
     b.flavors?.length ? h('div', { class: 'chips', style: 'margin:12px 0' }, b.flavors.map((f) => h('span', { class: 'chip', style: 'display:inline-flex;align-items:center' }, f))) : null,
-    b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear Note')) : null,
+    b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = b.check; delete b.check; await putBag(b); toast('Note cleared', async () => { b.check = old; await putBag(b); detailView(id); }); detailView(id); } }, 'Clear Note')) : null,
     h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
       row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
       row('Advent', b.advent ? `Day ${b.advent.day}` : ''), row('Date', fmtDate(bagDate(b))), row('Bought at', b.boughtAt), row('Notes', b.notes))),
-    h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete Bag'));
+    h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos?')) { await deleteBag(b.id); toast('Bag deleted', async () => { await putBag(b); go(`#/bag/${b.id}`); }); go('#/bags'); } } }, 'Delete Bag'));
 }
 
 
@@ -798,7 +821,7 @@ function dateField(date, onChange) {
 const shopTitle = (s) => s.name || 'Coffee shop';
 const shopPlace = (s) => [s.city, s.country === 'United States of America' ? 'USA' : s.country].filter(Boolean).join(', ');
 
-async function shopFormView(editId) {
+async function shopFormView(editId, carry) {
   renderTabs(editId ? 'shops' : 'add');
   document.body.classList.add('sticky-save');
   const existing = editId ? await getShop(editId) : null;
@@ -807,11 +830,14 @@ async function shopFormView(editId) {
   const today = new Date().toISOString().slice(0, 10);
   const blank = { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
   const draft = !editId && sessionStorage.getItem('quietRestoreShop') !== '1' ? await getMeta('shopDraft') : null;
-  const restored = !!(draft && (draft.name || draft.city || draft.notes));
-  const d = existing ? { ...existing, date: { ...(existing.date || { value: null, precision: 'unknown' }) } } : restored ? { ...blank, ...draft, date: { ...blank.date, ...(draft.date || {}) } } : { ...blank };
-  let photo = existing?.photo;
-  let dirty = false, draftTimer = 0, manual = false;
+  const restored = !carry && !!(draft && (draft.name || draft.city || draft.notes));
+  const d = carry ? carry.d : existing ? { ...existing, date: { ...(existing.date || { value: null, precision: 'unknown' }) } } : restored ? { ...blank, ...draft, date: { ...blank.date, ...(draft.date || {}) } } : { ...blank };
+  let photo = carry ? carry.photo : existing?.photo;
+  let dirty = false, draftTimer = 0, manual = carry ? carry.manual : false;
+  const hist = formHistory(() => ({ d: structuredClone(d), photo, manual }), (a, b) => JSON.stringify(a.d) === JSON.stringify(b.d) && a.photo === b.photo && a.manual === b.manual, carry?.stack);
+  const undo = undoButton(hist, (s) => shopFormView(editId, { d: structuredClone(s.d), photo: s.photo, manual: s.manual, stack: hist.stack }));
   const touch = () => {
+    hist.note();
     dirty = true;
     if (editId) return;
     clearTimeout(draftTimer);
@@ -950,7 +976,7 @@ async function shopFormView(editId) {
     h('div', { class: 'f' }, orderBox),
     h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { rows: 3, value: d.notes || '', onInput: (e) => { d.notes = e.target.value; touch(); } })),
     picker,
-    h('div', { class: 'savebar' }, saveBtn));
+    h('div', { class: 'savebar withundo' }, undo, saveBtn));
 }
 
 async function shopDetailView(id) {
@@ -963,14 +989,14 @@ async function shopDetailView(id) {
     s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : null,
     h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
     h('p', { class: 'muted', style: 'margin:0 0 10px' }, shopPlace(s)),
-    s.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), s.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete s.check; await putShop(s); toast('Note cleared'); shopDetailView(id); } }, 'Clear Note')) : null,
+    s.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), s.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = s.check; delete s.check; await putShop(s); toast('Note cleared', async () => { s.check = old; await putShop(s); shopDetailView(id); }); shopDetailView(id); } }, 'Clear Note')) : null,
     stars(s.rating),
     h('dl', { class: 'facts' },
       h('dt', {}, 'Visited'), h('dd', {}, fmtDate(s.date).replace('Date unknown', 'Date unknown')),
       order ? [h('dt', {}, 'Ordered'), h('dd', {}, order)] : null,
       s.address ? [h('dt', {}, 'Address'), h('dd', {}, s.address)] : null,
       s.notes ? [h('dt', {}, 'Notes'), h('dd', {}, s.notes)] : null),
-    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted'); go('#/shops'); } } }, 'Delete Shop'));
+    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted', async () => { await putShop(s); go(`#/shop/${s.id}`); }); go('#/shops'); } } }, 'Delete Shop'));
 }
 
 /** Shops mode of the Map tab. */
@@ -1045,28 +1071,30 @@ async function adventListView() {
     h('a', { class: 'btn primary block', href: '#/advent-new', style: 'margin-top:16px' }, 'Start a Calendar'));
 }
 
-async function adventFormView(editId) {
+async function adventFormView(editId, carry) {
   renderTabs('home');
   const cals = await getCals();
   const ex = editId ? cals.find((c) => c.id === editId) : null;
   if (editId && !ex) return go('#/advent');
   const year = new Date().getFullYear();
-  const c = ex ? structuredClone(ex) : { id: uid(), name: `Onyx Advent ${year}`, year, start: `${year}-12-01`, roaster: 'Onyx Coffee Lab', colors: { ...ONYX_2026 }, lineup: {} };
+  const c = carry ? carry.c : ex ? structuredClone(ex) : { id: uid(), name: `Onyx Advent ${year}`, year, start: `${year}-12-01`, roaster: 'Onyx Coffee Lab', colors: { ...ONYX_2026 }, lineup: {} };
+  const hist = formHistory(() => ({ c: structuredClone(c) }), (a, b) => JSON.stringify(a.c) === JSON.stringify(b.c), carry?.stack);
+  const undo = undoButton(hist, (s) => adventFormView(editId, { c: structuredClone(s.c), stack: hist.stack }));
   const err = h('div', { class: 'form-err', hidden: true });
   const lineupIn = h('textarea', { rows: 8, placeholder: 'Day 1, Ethiopia, Guji, Natural\nDay 2, Colombia, Washed', 'aria-label': 'Lineup' });
-  const swatch = (key, label) => h('label', { class: 'f' }, h('span', {}, label), h('input', { type: 'color', value: c.colors[key], onInput: (e) => { c.colors[key] = e.target.value; themeAdvent(c); } }));
+  const swatch = (key, label) => h('label', { class: 'f' }, h('span', {}, label), h('input', { type: 'color', value: c.colors[key], onInput: (e) => { c.colors[key] = e.target.value; themeAdvent(c); hist.note(); } }));
   themeAdvent(c);
   view.replaceChildren(
     h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, ex ? 'Edit Calendar' : 'Start a Calendar'), h('a', { class: 'back', href: ex ? `#/advent/${c.id}` : '#/advent' }, 'Cancel')),
     err,
-    h('label', { class: 'f' }, h('span', {}, 'Name'), h('input', { value: c.name, autocapitalize: 'words', onInput: (e) => { c.name = e.target.value; } })),
-    h('label', { class: 'f' }, h('span', {}, 'Year'), h('input', { type: 'number', inputMode: 'numeric', value: c.year, onInput: (e) => { c.year = +e.target.value || c.year; } })),
-    h('label', { class: 'f' }, h('span', {}, 'Start Date (Day 1)'), h('input', { type: 'date', value: c.start, onInput: (e) => { if (e.target.value) c.start = e.target.value; } })),
-    h('label', { class: 'f' }, h('span', {}, 'Roaster'), h('input', { value: c.roaster, autocapitalize: 'words', onInput: (e) => { c.roaster = e.target.value; } })),
+    h('label', { class: 'f' }, h('span', {}, 'Name'), h('input', { value: c.name, autocapitalize: 'words', onInput: (e) => { c.name = e.target.value; hist.note(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Year'), h('input', { type: 'number', inputMode: 'numeric', value: c.year, onInput: (e) => { c.year = +e.target.value || c.year; hist.note(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Start Date (Day 1)'), h('input', { type: 'date', value: c.start, onInput: (e) => { if (e.target.value) c.start = e.target.value; hist.note(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Roaster'), h('input', { value: c.roaster, autocapitalize: 'words', onInput: (e) => { c.roaster = e.target.value; hist.note(); } })),
     h('div', { class: 'row', style: 'gap:16px' }, swatch('bg', 'Box Color'), swatch('accent', 'Accent Color')),
-    h('button', { type: 'button', class: 'linkbtn', onClick: () => { c.colors = { ...ONYX_2026 }; themeAdvent(c); adventFormView(editId); } }, 'Use the 2026 Onyx Colors'),
+    h('button', { type: 'button', class: 'linkbtn', onClick: () => { c.colors = { ...ONYX_2026 }; themeAdvent(c); hist.flush(); hist.note(); hist.flush(); adventFormView(editId, { c, stack: hist.stack }); } }, 'Use the 2026 Onyx Colors'),
     ex ? null : h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Paste the Lineup (optional)'), lineupIn, h('p', { class: 'muted hint' }, 'One coffee per line. Start a line with the day number, then add the origin and process.')),
-    h('div', { class: 'savebar' }, h('button', { class: 'primary block', type: 'button', onClick: async () => {
+    h('div', { class: 'savebar withundo' }, undo, h('button', { class: 'primary block', type: 'button', onClick: async () => {
       if (!c.name.trim()) { err.hidden = false; err.textContent = 'Give the calendar a name.'; return; }
       c.name = c.name.trim();
       if (!ex && lineupIn.value.trim()) c.lineup = parseLineup(lineupIn.value);
@@ -1116,7 +1144,7 @@ async function adventView(id) {
     slot && !byDay.get(slot) ? h('a', { class: 'btn primary block', href: `#/advent-log/${cal.id}/${slot}`, style: 'margin:12px 0' }, `Log Day ${slot}`) : null,
     h('div', { class: 'advgrid' }, cells),
     h('button', { class: 'block', type: 'button', style: 'margin-top:16px', onClick: lineupSheet }, 'Paste the Lineup'),
-    h('button', { class: 'danger block', type: 'button', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this calendar? The bags you logged stay in your collection.')) { await putCals(cals.filter((x) => x.id !== cal.id)); toast('Calendar deleted'); go('#/advent'); } } }, 'Delete Calendar'));
+    h('button', { class: 'danger block', type: 'button', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this calendar? The bags you logged stay in your collection.')) { await putCals(cals.filter((x) => x.id !== cal.id)); toast('Calendar deleted', async () => { await putCals(cals); go(`#/advent/${cal.id}`); }); go('#/advent'); } } }, 'Delete Calendar'));
   view.querySelector('.advday.today')?.scrollIntoView?.({ block: 'center' });
 }
 
@@ -1149,9 +1177,9 @@ async function settingsView() {
     h('div', { class: 'card' },
       h('p', { style: 'margin-top:0' }, 'Sample bags are labelled “sample” and are kept separate from your real entries. Removing them never touches real bags.'),
       h('button', { class: 'block', onClick: async () => { const n = await addSamples(); toast(`Added ${n} sample bags`); settingsView(); } }, 'Add Sample Bags'),
-      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`); settingsView(); } }, `Remove Sample Bags${sampleCount ? ` (${sampleCount})` : ''}`),
+      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const gone = bags.filter((x) => x.sample); const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`, async () => { for (const x of gone) await putBag(x); settingsView(); }); settingsView(); } }, `Remove Sample Bags${sampleCount ? ` (${sampleCount})` : ''}`),
       h('button', { class: 'block', style: 'margin-top:12px', onClick: async () => { const n = await addSampleShops(); toast(`Added ${n} sample shops`); settingsView(); } }, 'Add Sample Shops'),
-      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`); settingsView(); } }, `Remove Sample Shops${shopSamples ? ` (${shopSamples})` : ''}`)),
+      h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const gone = (await getAllShops()).filter((x) => x.sample); const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`, async () => { for (const x of gone) await putShop(x); settingsView(); }); settingsView(); } }, `Remove Sample Shops${shopSamples ? ` (${shopSamples})` : ''}`)),
     h('p', { class: 'muted', style: 'text-align:center;margin-top:28px;font-size:13px' }, 'Mugg Coffee Atlas · version 0.1'));
 }
 
