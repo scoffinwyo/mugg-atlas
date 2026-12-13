@@ -13,7 +13,7 @@ const GROWING = new Set(COUNTRY_LIST.filter((x) => x.c).map((x) => neName(x.n)))
 
 // The world, then a zoom for each growing region. Same map and projection, just closer.
 export const VIEWS = [
-  { id: 'world', title: 'The Coffee Belt', chip: 'World', sub: '', extent: [-120, -42, 158, 50],
+  { id: 'world', title: 'The Coffee Belt', chip: 'World', sub: '', extent: [-120, -45, 158, 45],
     projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
   { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], hawaiiInset: true,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
@@ -153,7 +153,10 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
       return;
     }
   };
-  if (view.id === 'world') note('The Coffee Belt', (yN + yS) / 2 + 4, 'furn belt-name', ['start']);
+  if (view.id === 'world') { // the label sits in the open Indian Ocean, inside the belt, clear of Africa and Indonesia
+    const p = proj([88, -14]);
+    if (p && p[0] > 40 && p[0] < width - 40) furniture += `<text class="furn belt-name" x="${p[0].toFixed(1)}" y="${(p[1] + 4).toFixed(1)}" text-anchor="middle">The Coffee Belt</text>`;
+  }
 
   const textW = (t, n) => t.length * 6.6 + String(n).length * 8 + 8;
   const items = withBags.map(([f, n, k]) => {

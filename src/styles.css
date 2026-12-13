@@ -324,3 +324,4 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .key-n { fill: var(--muted); font: 12px -apple-system, system-ui, sans-serif; }
 .lg-circles { margin-top: 6px; }
 .ckey { display: block; }
+.mapcard h3.caps { text-transform: uppercase; letter-spacing: .12em; font-size: 18px; }
