@@ -239,15 +239,7 @@ function homeIntro(tab) {
   return h('header', { class: 'intro' },
     h('h1', {}, 'Mugg Coffee Atlas'),
     h('div', { class: 'segmented hometabs', role: 'tablist', 'aria-label': 'Splash page' },
-      ['Bags', 'Shops'].map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === t.toLowerCase()), class: tab === t.toLowerCase() ? 'on' : '', onClick: tab === t.toLowerCase() ? null : pick(t.toLowerCase()) }, t))),
-    h('nav', { class: 'chips intro-links', 'aria-label': 'What you can do here' },
-      tab === 'shops'
-        ? [h('a', { class: 'btn chip', href: '#/shop-add' }, 'Add a Shop'),
-           h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'shops') }, 'Shop Map')]
-        : [h('a', { class: 'btn chip', href: '#/add' }, 'Add a Bag'),
-           h('a', { class: 'btn chip', href: '#/bags' }, 'Browse Bags'),
-           h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'beans') }, 'Bean Map')],
-      h('a', { class: 'btn chip', href: '#/settings' }, 'Back Up')));
+      ['Bags', 'Shops'].map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === t.toLowerCase()), class: tab === t.toLowerCase() ? 'on' : '', onClick: tab === t.toLowerCase() ? null : pick(t.toLowerCase()) }, t))));
 }
 
 async function shopsHome() {
@@ -361,7 +353,7 @@ async function homeView() {
   const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
     h('div', { class: 'hero-top' }, num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag')),
     bags.length ? h('p', { class: 'hero-sub' }, `${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} · ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
-    bags.length ? [h('p', { class: 'hero-cap muted' }, 'Block size is the number of bags. Color is the coffee region.'), tmHolder] : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
+    bags.length ? tmHolder : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
     bags.length ? legendEl : null);
 
   /* 2 x 2 stat tiles: the first tap explains, a second tap opens where it leads */
