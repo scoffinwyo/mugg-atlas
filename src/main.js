@@ -72,10 +72,13 @@ const ICONS = {
   map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'
 };
+/** The Map always opens on the world view, for beans and for shops. */
+const resetMapViews = () => { sessionStorage.removeItem('mapView'); sessionStorage.removeItem('shopView'); };
 function renderTabs(active) {
   tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['shops', '#/shops', 'Shops'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
     const a = h('a', { href, class: active === k ? 'active' : '' });
     if (k === 'add') a.addEventListener('click', (e) => { e.preventDefault(); addChooser(); });
+    if (k === 'map') a.addEventListener('click', () => { if (location.hash === '#/map') { resetMapViews(); mapView(); } }); // tapping Map while on it goes back to the world
     a.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
     a.append(label);
     return a;
@@ -712,7 +715,7 @@ async function mapView() {
 
   const mode = sessionStorage.getItem('mapMode') || 'beans';
   const seg = h('div', { class: 'seg', role: 'tablist' },
-    ['beans', 'shops'].map((m) => h('button', { role: 'tab', class: mode === m ? 'on' : '', onClick: () => { sessionStorage.setItem('mapMode', m); mapView(); } }, m === 'beans' ? 'Beans' : 'Shops')));
+    ['beans', 'shops'].map((m) => h('button', { role: 'tab', class: mode === m ? 'on' : '', onClick: () => { sessionStorage.setItem('mapMode', m); resetMapViews(); mapView(); } }, m === 'beans' ? 'Beans' : 'Shops')));
 
   if (mode === 'shops') {
     return shopsMapView(seg);
@@ -1157,7 +1160,7 @@ async function route() {
     else if (path === 'add') await formView();
     else if (path === 'edit') await formView(arg);
     else if (path === 'bag') await detailView(arg);
-    else if (path === 'map') { sessionStorage.removeItem('mapView'); sessionStorage.removeItem('shopView'); await mapView(); } // opening the Map always starts on the world view
+    else if (path === 'map') { resetMapViews(); await mapView(); } // opening the Map always starts on the world view
     else if (path === 'shop-add') await shopFormView();
     else if (path === 'shop-edit') await shopFormView(arg);
     else if (path === 'shop') await shopDetailView(arg);
