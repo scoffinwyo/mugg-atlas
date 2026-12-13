@@ -305,3 +305,12 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .latest img { width: 64px; height: 84px; object-fit: cover; border-radius: 10px; background: var(--line); }
 .savebar .btn { display: flex; }
 @media (prefers-reduced-motion: no-preference) { .hero-n { transition: none; } }
+
+/* ---------- treemap ---------- */
+.hero-cap { margin: 0 0 10px; font-size: 13px; }
+.tm-holder svg { display: block; max-width: 100%; height: auto; }
+.tm { cursor: pointer; }
+.tm:focus-visible rect { stroke: var(--ink); stroke-width: 2; }
+.tm-head { fill: var(--muted); font: 600 11px -apple-system, system-ui, sans-serif; }
+.tm-t { font: 600 11px -apple-system, system-ui, sans-serif; pointer-events: none; }
+.tm-s { font: 11px -apple-system, system-ui, sans-serif; pointer-events: none; opacity: .85; }

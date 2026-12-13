@@ -31,7 +31,7 @@ export async function addSamples() {
     await putBag({
       id: uid(), sample: true, created: Date.now() + i, roaster, name, origins, region: '', process, flavors, rating,
       buyAgain: rating >= 4, date: date ? { value: date, precision: date.length === 4 ? 'year' : date.length === 7 ? 'month' : 'day' } : { value: null, precision: 'unknown' },
-      boughtAt: '', notes: '', finished: i % 2 === 0, finishedOn: i % 2 === 0 ? Date.now() : null,
+      boughtAt: '', notes: '', 
       photos: { front: await fakeBag(name, hue), back: i % 3 === 0 ? await fakeBag('back', hue) : undefined }
     });
   }

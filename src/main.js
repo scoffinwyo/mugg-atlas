@@ -5,7 +5,7 @@ import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend, originLabel } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend, originLabel, roasterTreemap } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
@@ -197,6 +197,18 @@ function countryPicker(values, onChange) {
 /* ---------- views ---------- */
 const TILE_HUES = ['#9fb48a', '#cf8a6a', '#d4b062', '#86a3b8', '#a98aa3', '#7fb0a2', '#d9c39a', '#c9908f', '#a3a35f', '#9a98c0'];
 const BLEND_TILE = '#7d8a7a', UNKNOWN_TILE = '#4f4a45';
+/** Bottom sheet listing bags, each linking to its page. */
+function bagSheet(title, list) {
+  const close = () => { scrim.remove(); sheet.remove(); };
+  const scrim = h('div', { class: 'sheet-scrim', onClick: close });
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+    h('div', { style: 'height:8px' }),
+    list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
+      h('img', { src: urlFor(b.photos?.front), alt: '' }),
+      h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, (b.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(b.rating)))));
+  document.body.append(scrim, sheet);
+}
 let armedTile = null; // a tile opens its bag on the second tap; the first tap shows the tooltip
 document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-open]')) armedTile = null; });
 
@@ -204,7 +216,6 @@ async function homeView() {
   renderTabs('home');
   document.body.classList.add('sticky-save');
   const bags = (await getAllBags()).sort((a, b) => a.created - b.created);
-  const finished = bags.filter((b) => b.finished).length;
   const single = bags.filter((b) => (b.origins || []).length === 1); // blends count as bags, not toward countries
   const countries = new Set(single.map((b) => b.origins[0]));
   const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean));
@@ -231,30 +242,42 @@ async function homeView() {
   const card = (title, note, ...kids) => h('section', { class: 'card vcard' }, h('h3', {}, title), note ? h('p', { class: 'muted hint vnote' }, note) : null, ...kids);
   const raw = (html) => { const d = h('div'); d.innerHTML = html; return d; };
 
-  /* hero: count, summary line, one tile per bag */
-  const num = h('div', { class: 'hero-n' }, String(finished));
-  if (finished > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  /* hero: total bags, summary line, and a treemap of roaster (blocks) by origin (color) */
+  const num = h('div', { class: 'hero-n' }, String(bags.length));
+  if (bags.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const t0 = performance.now();
-    const step = (t) => { const k = Math.min(1, (t - t0) / 800); num.textContent = String(Math.round(finished * (1 - (1 - k) ** 3))); if (k < 1 && num.isConnected) requestAnimationFrame(step); };
+    const step = (t) => { const k = Math.min(1, (t - t0) / 800); num.textContent = String(Math.round(bags.length * (1 - (1 - k) ** 3))); if (k < 1 && num.isConnected) requestAnimationFrame(step); };
     num.textContent = '0'; requestAnimationFrame(step);
   }
-  const rating = (b) => (b.rating ? `${b.rating} of 5` : 'Not rated yet');
-  const tiles = bags.map((b) => h('button', {
-    type: 'button', class: 'btile', 'data-open': b.id, style: `background:${colorOf(b)}`,
-    'data-tip': `${bagTitle(b)} · ${[b.roaster, (b.origins || []).join(', ') || 'Origin unknown'].filter(Boolean).join(' · ')} · ${rating(b)}`,
-    'aria-label': `${bagTitle(b)}, ${b.roaster || 'roaster unknown'}, ${(b.origins || []).join(' and ') || 'origin unknown'}, ${rating(b)}. Tap twice to open.`,
-    onClick: () => { if (armedTile === b.id) { armedTile = null; go(`#/bag/${b.id}`); } else armedTile = b.id; }
-  }));
-  const nextTile = h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add the next bag' });
+  const colorFor = (o) => (o === 'Blend' ? BLEND_TILE : o === 'Unknown' ? UNKNOWN_TILE : hue.get(o) || UNKNOWN_TILE);
+  const tmHolder = h('div', { class: 'tm-holder' });
+  let leaves = [];
+  const tmWidth = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 36)));
+  const drawTree = () => {
+    const w = tmWidth(), t = roasterTreemap(bags, w, Math.round(Math.min(360, Math.max(250, w * 0.95))), colorFor);
+    leaves = t ? t.leaves : [];
+    tmHolder.innerHTML = t ? t.html : '';
+  };
+  drawTree();
+  let lastTm = tmWidth();
+  const prevResize = homeResize;
+  homeResize = () => { prevResize && prevResize(); if ((location.hash === '' || location.hash === '#/') && Math.abs(tmWidth() - lastTm) > 24) { lastTm = tmWidth(); drawTree(); } };
+  const openLeaf = (el) => {
+    const g = el.closest?.('[data-leaf]'); if (!g) return;
+    const i = g.dataset.leaf;
+    if (armedTile === 'leaf' + i) { armedTile = null; bagSheet(leaves[+i].heading, leaves[+i].bags); } else armedTile = 'leaf' + i;
+  };
+  tmHolder.addEventListener('click', (e) => openLeaf(e.target));
+  tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
   const legendItems = byOrigin.slice(0, 5).map(([o]) => h('span', {}, h('i', { style: `background:${hue.get(o)}` }), originLabel(o)));
   if (byOrigin.length > 5) legendItems.push(h('span', { class: 'muted' }, `+ ${byOrigin.length - 5} more`));
   if (bags.some((b) => (b.origins || []).length > 1)) legendItems.push(h('span', {}, h('i', { style: `background:${BLEND_TILE}` }), 'Blend'));
   if (bags.some((b) => !(b.origins || []).length)) legendItems.push(h('span', {}, h('i', { style: `background:${UNKNOWN_TILE}` }), 'Unknown'));
 
   const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
-    num, h('div', { class: 'hero-l' }, bags.length ? 'bags finished' : 'Snap your first bag'),
+    num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag'),
     bags.length ? h('p', { class: 'hero-sub' }, `${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} · ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
-    h('div', { class: 'btiles' }, tiles, nextTile),
+    bags.length ? [h('p', { class: 'hero-cap muted' }, 'Block size is bags from each roaster. Color is origin.'), tmHolder] : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
     legendItems.length ? h('div', { class: 'hero-legend' }, legendItems) : null);
 
   /* 2 x 2 stat tiles: the first tap explains, a second tap opens where it leads */
@@ -302,7 +325,7 @@ async function bagsView() {
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     grid.replaceChildren(...list.map((b) => h('a', { class: 'bag', href: `#/bag/${b.id}` },
       h('img', { src: urlFor(b.photos?.front), alt: '', loading: 'lazy' }),
-      h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b), sampleTag(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating), b.finished ? ' · finished' : '')))));
+      h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b), sampleTag(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating))))));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, bags.length ? 'No matches.' : 'No bags yet.'));
   };
   view.replaceChildren(
@@ -328,7 +351,7 @@ async function formView(editId) {
   // A new bag defaults to today; switch to Year, Month or Unknown for older bags.
   const blank = () => ({
     id: uid(), created: Date.now(), roaster: '', name: '', origins: [], region: '', process: '', flavors: [], rating: 0, buyAgain: false,
-    date: { value: new Date().toISOString().slice(0, 10), precision: 'day' }, boughtAt: '', notes: '', finished: false, finishedOn: null
+    date: { value: new Date().toISOString().slice(0, 10), precision: 'day' }, boughtAt: '', notes: ''
   });
   let d, photos, restored = false;
   const snapPhotos = () => ({ front: photos.front, back: photos.back, insert: photos.insert });
@@ -473,8 +496,7 @@ async function detailView(id) {
     b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear note')) : null,
     h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
       row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
-      row('Date', fmtDate(b.date)), row('Bought at', b.boughtAt), row('Notes', b.notes), row('Status', b.finished ? `Finished${b.finishedOn ? ' ' + new Date(b.finishedOn).toLocaleDateString() : ''}` : 'Still brewing'))),
-    h('button', { class: 'primary block', style: 'margin-top:18px', onClick: async () => { b.finished = !b.finished; b.finishedOn = b.finished ? Date.now() : null; await putBag(b); toast(b.finished ? 'Marked finished' : 'Marked not finished'); detailView(id); } }, b.finished ? 'Mark as not finished' : 'Mark bag finished'),
+      row('Date', fmtDate(b.date)), row('Bought at', b.boughtAt), row('Notes', b.notes))),
     h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete bag'));
 }
 
