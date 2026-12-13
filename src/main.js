@@ -562,9 +562,8 @@ async function mapView() {
   const draw = () => {
     const r = renderMap(current, features, counts, mapWidth(), mapHeight());
     holder.innerHTML = r.svg;
-    if (r.key) {
-      const box = h('div', { class: 'lg-circles' }); box.innerHTML = r.key;
-      legend.replaceChildren(h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country · circle area'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')), box);
+    if (current.id === 'world') {
+      legend.replaceChildren(h('p', { class: 'muted hint', style: 'margin:0 0 8px' }, 'Larger circles indicate more bags consumed.'));
     } else legend.replaceChildren(...rampLegend());
   };
   draw();

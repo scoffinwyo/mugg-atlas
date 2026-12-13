@@ -77,19 +77,6 @@ function labelPoint(feature, path) {
 
 // Proportional circles: area is proportional to bags, so radius goes with the square root.
 export const circleRadius = (n, maxN, width) => Math.max(4, Math.min(22, width * 0.047) * Math.sqrt(n / maxN));
-/** Nested-circle legend (SVG string) for the largest, a middle and the smallest count. */
-function circleKey(maxN, width) {
-  const vals = [...new Set([1, Math.max(2, Math.round(maxN / 2)), maxN])].filter((v) => v <= maxN).sort((a, b) => a - b);
-  const R = circleRadius(maxN, maxN, width), H = R * 2 + 4;
-  let x = 4, g = '';
-  for (const v of vals) {
-    const r = circleRadius(v, maxN, width);
-    g += `<circle class="pc" cx="${(x + r).toFixed(1)}" cy="${(H - r - 2).toFixed(1)}" r="${r.toFixed(1)}"/><text class="key-n" x="${(x + 2 * r + 5).toFixed(1)}" y="${(H - 4).toFixed(1)}">${v}</text>`;
-    x += 2 * r + 5 + String(v).length * 7 + 16;
-  }
-  return `<svg class="ckey" viewBox="0 0 ${x} ${H}" width="${x.toFixed(0)}" height="${H.toFixed(0)}" role="img" aria-label="Circle size: ${vals.join(', ')} bags">${g}</svg>`;
-}
-
 /** counts: Map<Natural Earth name, bags>. Returns { svg, width, height }. */
 export function renderMap(view, features, counts, width = 360, maxHeight = 600) {
   const pts = extentPoints(view.extent);
@@ -193,7 +180,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
       return `<circle class="pc" cx="${x}" cy="${y}" r="${r.toFixed(1)}"/>${r >= 8.5 ? `<text class="pc-n" x="${x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle">${it.n}</text>` : ''}`
         + `<circle class="hit" cx="${x}" cy="${y}" r="${Math.max(r, 15).toFixed(1)}" data-country="${esc(nm)}" role="button" tabindex="0" aria-label="${esc(shortName(nm))}, ${it.n} bag${it.n > 1 ? 's' : ''}"/>`;
     }).join('');
-    key = circleKey(maxN, width);
+    key = true;
   }
   for (const it of WORLD ? [] : items) {
     const { x, y, n, k, name } = it;
