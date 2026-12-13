@@ -43,14 +43,16 @@ for (const c of COFFEE) if (!list.some((x) => x.n === c)) throw new Error('Coffe
 writeFileSync('src/geo/country-names.json', JSON.stringify(list));
 console.log(list.length, 'countries,', list.filter((x) => x.c).length, 'common coffee origins');
 
-// Coffee regions for the Home treemap (same three as the Map's zoom views, plus Other).
+// Coffee regions for the Home treemap (the Map's three zoom views, plus Europe, North America and Other).
 const region = (p) => {
   if (p.CONTINENT === 'South America' || ['Central America', 'Caribbean'].includes(p.SUBREGION) || p.NAME_EN === 'Mexico') return 'Latin America';
   if (p.CONTINENT === 'Africa' || ['Yemen', 'Saudi Arabia', 'Oman'].includes(p.NAME_EN)) return 'Africa and Arabia';
   if (p.CONTINENT === 'Asia' || p.CONTINENT === 'Oceania' || p.CONTINENT === 'Seven seas (open ocean)') return 'Asia and Pacific';
+  if (p.CONTINENT === 'Europe') return 'Europe';
+  if (p.CONTINENT === 'North America') return 'North America';
   return 'Other';
 };
-const regions = { 'United States (Hawaii)': 'Asia and Pacific' };
+const regions = { 'United States (Hawaii)': 'Asia and Pacific', 'United States of America': 'North America' };
 for (const f of geo.features) if (!SKIP.has(f.properties.ADM0_A3)) regions[f.properties.NAME_EN] = region(f.properties);
 writeFileSync('src/geo/regions.json', JSON.stringify(regions));
 console.log(Object.entries(regions).filter(([n]) => ['Ethiopia', 'Kenya', 'Colombia', 'Mexico', 'Yemen', 'Indonesia', 'Panama', 'Tanzania'].includes(n)));
