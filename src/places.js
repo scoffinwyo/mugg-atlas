@@ -38,6 +38,14 @@ export async function searchOSM(query, signal) {
   const res = await fetch('https://nominatim.openstreetmap.org/search?' + params, { signal, headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error('Search unavailable');
   const out = (await res.json()).map(fromOSM).filter((r) => r.name && isFinite(r.lat) && isFinite(r.lon));
+  // Nominatim finds nothing for very specific names ("Monmouth Coffee Borough Market London"), so try the first two words plus the city
+  const words = q.split(/\s+/);
+  if (!out.length && words.length > 3 && !signal?.aborted) {
+    const shorter = [...words.slice(0, 2), words[words.length - 1]].join(' ');
+    const again = await searchOSM(shorter, signal);
+    cache.set(q, again);
+    return again;
+  }
   cache.set(q, out);
   return out;
 }
