@@ -127,42 +127,6 @@ export function ratingStrip(bags, width, maxRows = 6) {
     <div class="vlegend"><span><i class="k-dot" style="background:${theme.dot}"></i>One bag</span><span><i class="k-avg"></i>Average</span></div>${table}`;
 }
 
-/** Heatmap: which flavors show up in which origins. */
-export function flavorGrid(bags, width, maxRows = 6, maxCols = 5) {
-  const flavorCount = new Map(), originCount = new Map(), cell = new Map();
-  for (const b of bags) for (const o of b.origins || []) {
-    originCount.set(o, (originCount.get(o) || 0) + 1);
-    for (const f of b.flavors || []) { cell.set(o + '\u0000' + f, (cell.get(o + '\u0000' + f) || 0) + 1); }
-  }
-  for (const b of bags) for (const f of new Set(b.flavors || [])) flavorCount.set(f, (flavorCount.get(f) || 0) + 1);
-  const cols = [...flavorCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, maxCols).map((x) => x[0]);
-  const rows = [...originCount].filter(([o]) => cols.some((f) => cell.get(o + '\u0000' + f))).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, maxRows).map((x) => x[0]);
-  if (!rows.length || !cols.length) return null;
-  const LW = 96, HEAD = 64, RPAD = 50, gap = 3;
-  const cw = Math.min(34, (width - LW - RPAD) / cols.length), ch = 28;
-  const H = HEAD + rows.length * (ch + gap) + 4;
-  let g = '';
-  cols.forEach((f, j) => {
-    const x = LW + j * cw + (cw - gap) / 2, y = HEAD - 8;
-    g += `<text class="axis" transform="translate(${x},${y}) rotate(-40)">${esc(short(f, 11))}</text>`;
-  });
-  const tbl = [];
-  rows.forEach((o, i) => {
-    const y = HEAD + i * (ch + gap);
-    g += `<text class="rowlab${o === 'United States (Hawaii)' ? ' sub' : ''}" x="0" y="${y + ch / 2 + 4}">${esc(short(originLabel(o), 12))}</text>`;
-    const r = [originLabel(o)];
-    cols.forEach((f, j) => {
-      const n = cell.get(o + '\u0000' + f) || 0; r.push(n);
-      const fill = n ? theme.ramp[Math.min(n, 4) - 1] : 'var(--cell-empty)';
-      g += `<rect class="cell" tabindex="0" x="${LW + j * cw}" y="${y}" width="${cw - gap}" height="${ch}" rx="4" fill="${fill}" data-tip="${esc(`${originLabel(o)} · ${f}: ${plural(n, 'bag')}`)}"/>`;
-    });
-    tbl.push(r);
-  });
-  const table = srTable('Flavor notes by origin', ['Origin', ...cols], tbl);
-  const key = `<div class="vlegend"><span class="muted">Fewer</span>${theme.ramp.map((c, i) => `<span><i style="background:${c}"></i>${i === 3 ? '4+' : i + 1}</span>`).join('')}<span class="muted">More</span></div>`;
-  return `<svg viewBox="0 0 ${width} ${H}" width="${width}" height="${H}" role="img" aria-label="How many bags from each origin carry each flavor note" style="overflow:visible">${g}</svg>${key}${table}`;
-}
-
 /* ---------- treemap: roaster, then origin ---------- */
 const sum = (a) => a.reduce((t, x) => t + x, 0);
 /** Squarified treemap (Bruls et al.). `vals` sorted high to low; returns one rect per value. */
@@ -235,4 +199,44 @@ export function regionTreemap(bags, width, height) {
   const used = new Set(gl.map((g) => g.name));
   const legendItems = [...REGION_COLORS.map(([n]) => n), 'Blend', 'Unknown'].filter((n) => used.has(n)).map((n) => [n, regionColor(n)]);
   return { html: `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Bags by coffee region and country">${svg}</svg>${table}`, leaves, legendItems };
+}
+
+/** Ranked bars: the most common flavor notes, each bar split by the coffee region of the bags that carry it. */
+export function flavorBars(bags, width, maxRows = 8) {
+  const kinds = [...REGION_COLORS.map(([n]) => n), 'Blend', 'Unknown'];
+  const kindOf = (b) => { const o = b.origins || []; return o.length > 1 ? 'Blend' : o.length === 1 ? regionOf(o[0]) : 'Unknown'; };
+  const by = new Map();
+  for (const b of bags) for (const f of new Set(b.flavors || [])) {
+    if (!by.has(f)) by.set(f, Object.fromEntries(kinds.map((k) => [k, 0])));
+    by.get(f)[kindOf(b)]++;
+  }
+  const rows = [...by].map(([f, c]) => ({ f, c, n: sum(Object.values(c)) })).sort((a, b) => b.n - a.n || a.f.localeCompare(b.f)).slice(0, maxRows);
+  if (!rows.length) return null;
+  const LW = 100, rowH = 30, barH = 16, R = 28, T = 4;
+  const H = T + rows.length * rowH + 4;
+  const scale = (width - LW - R) / rows[0].n;
+  let g = '', used = new Set();
+  const tbl = [];
+  rows.forEach((r, i) => {
+    const cy = T + rowH * (i + 0.5), y = cy - barH / 2;
+    g += `<text class="rowlab" x="0" y="${cy + 4}">${esc(fit(r.f, LW + 6) || short(r.f, 12))}</text>`;
+    let x = LW;
+    const parts = kinds.filter((k) => r.c[k]);
+    parts.forEach((k, pi) => {
+      used.add(k);
+      const w = r.c[k] * scale, last = pi === parts.length - 1, gap = pi ? 2 : 0;
+      const x0 = x + gap, w0 = Math.max(2, w - gap), c = regionColor(k);
+      const tip = `${r.f} · ${k}: ${plural(r.c[k], 'bag')}`;
+      const rr = Math.min(4, w0 / 2);
+      g += last
+        ? `<path d="M${x0},${y}H${x0 + w0 - rr}Q${x0 + w0},${y} ${x0 + w0},${y + rr}V${y + barH - rr}Q${x0 + w0},${y + barH} ${x0 + w0 - rr},${y + barH}H${x0}Z" fill="${c}"/>`
+        : `<rect x="${x0}" y="${y}" width="${w0}" height="${barH}" fill="${c}"/>`;
+      g += `<rect class="hit" tabindex="0" x="${x}" y="${cy - rowH / 2}" width="${w}" height="${rowH}" data-tip="${esc(tip)}"/>`;
+      x += w;
+    });
+    g += `<text class="val" x="${x + 6}" y="${cy + 4}">${r.n}</text>`;
+    tbl.push([r.f, ...kinds.map((k) => r.c[k])]);
+  });
+  const table = srTable('Flavor notes by region', ['Flavor note', ...kinds], tbl);
+  return `<svg viewBox="0 0 ${width} ${H}" width="${width}" height="${H}" role="img" aria-label="Most common flavor notes, split by coffee region">${g}</svg>${legend(kinds.filter((k) => used.has(k)).map((k) => [k, regionColor(k)]))}${table}`;
 }

@@ -5,7 +5,7 @@ import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend, originLabel, regionTreemap } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
@@ -236,7 +236,7 @@ async function homeView() {
     const w = cw();
     monthsEl.innerHTML = monthlyStack(bags, w) || '<span class="muted">Bags dated to the month or day show up here.</span>';
     stripEl.innerHTML = ratingStrip(bags, w) || '<span class="muted">Rate a bag to see it here.</span>';
-    gridEl.innerHTML = flavorGrid(bags, w) || '<span class="muted">Add tasting notes to see which flavors go with which origins.</span>';
+    gridEl.innerHTML = flavorBars(bags, w) || '<span class="muted">Add tasting notes to see the most common ones here.</span>';
   };
   draw();
   let lastW = cw();
@@ -304,7 +304,7 @@ async function homeView() {
       card('Bags per Month', 'The last 12 months, split by process', monthsEl, raw(processLegend())),
       mix ? card('Process Mix', 'How the shelf splits across every bag', raw(mix)) : null,
       card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl),
-      card('Origin and Flavor', 'Which tasting notes show up in which origins', gridEl)
+      card('Top Flavor Notes', 'How many bags carry each note, colored by coffee region', gridEl)
     ] : null,
     h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a bag'))
   );
