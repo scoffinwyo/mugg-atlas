@@ -15,6 +15,8 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 export const originLabel = (o) => (o === 'United States (Hawaii)' ? 'Hawaii' : o === 'Democratic Republic of the Congo' ? 'DR Congo' : o);
 
+/** A bag's date: the one entered, otherwise its roast date when the bag has one. */
+export const bagDate = (b) => (b.date?.value ? b.date : /^\d{4}-\d{2}-\d{2}$/.test(b.roastDate || '') ? { value: b.roastDate, precision: 'day' } : b.date || { value: null, precision: 'unknown' });
 export const processBucket = (p) => (theme.process.find(([n]) => n === p) ? p : 'Other');
 export const bucketColor = (b) => (theme.process.find(([n]) => n === b)?.[1] || theme.other);
 const BUCKETS = ['Washed', 'Natural', 'Honey', 'Other'];
@@ -55,7 +57,7 @@ export function monthlyStack(bags, width, now = new Date()) {
     months.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: MONTHS[d.getMonth()], year: d.getFullYear(), by: Object.fromEntries(BUCKETS.map((b) => [b, 0])), n: 0 });
   }
   for (const b of bags) {
-    const v = b.date?.value && (b.date.precision === 'day' || b.date.precision === 'month') ? b.date.value.slice(0, 7) : null;
+    const bd = bagDate(b), v = bd.value && (bd.precision === 'day' || bd.precision === 'month') ? bd.value.slice(0, 7) : null;
     const m = months.find((x) => x.key === v);
     if (m) { m.by[processBucket(b.process || 'Other')]++; m.n++; }
   }

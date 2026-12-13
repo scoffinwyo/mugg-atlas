@@ -5,7 +5,7 @@ import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
@@ -406,7 +406,7 @@ async function bagsView() {
   const draw = () => {
     const needle = q.toLowerCase();
     let list = bags.filter((b) => !needle || [b.roaster, b.name, ...(b.origins || []), ...(b.flavors || [])].join(' ').toLowerCase().includes(needle));
-    const dateKey = (b) => b.date?.value || '';
+    const dateKey = (b) => bagDate(b).value || '';
     if (sort === 'recent') list.sort((a, b) => b.created - a.created);
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
@@ -583,7 +583,7 @@ async function detailView(id) {
     b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear Note')) : null,
     h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
       row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
-      row('Date', fmtDate(b.date)), row('Bought at', b.boughtAt), row('Notes', b.notes))),
+      row('Date', fmtDate(bagDate(b))), row('Bought at', b.boughtAt), row('Notes', b.notes))),
     h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete Bag'));
 }
 
@@ -669,7 +669,7 @@ async function mapView() {
       h('div', { style: 'height:8px' }),
       list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
         h('img', { src: urlFor(b.photos?.front), alt: '' }),
-        h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(b.date)].filter(Boolean).join(' · ')), stars(b.rating)))));
+        h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(bagDate(b))].filter(Boolean).join(' · ')), stars(b.rating)))));
     document.body.append(scrim, sheet);
   }
 
