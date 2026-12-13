@@ -245,10 +245,10 @@ function homeIntro(tab) {
 
 async function shopsHome() {
   const shops = (await getAllShops()).sort((a, b) => a.created - b.created);
-  const cities = new Set(shops.map((s) => `${s.city || s.name}|${s.country || ''}`).filter((k) => !k.startsWith('|')));
+  const cities = new Set(shops.filter((s) => s.city).map((s) => `${s.city}|${s.country || ''}`));
   const countries = new Set(shops.map((s) => s.country).filter(Boolean));
   const tally = (arr) => { const m = new Map(); arr.forEach((x) => m.set(x, (m.get(x) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])); };
-  const topDrink = tally(shops.map(drinkOf))[0];
+  const topDrink = tally(shops.map(drinkOf).filter(Boolean))[0];
   const rated = shops.filter((s) => s.rating);
   const best = [...rated].sort((a, b) => b.rating - a.rating || b.created - a.created).slice(0, 4);
   const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
@@ -287,7 +287,7 @@ async function shopsHome() {
     homeIntro('shops'), hero,
     shops.length ? [stats, latestCard,
       card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))),
-      card('Drinks Ordered', 'The drinks ordered most', drinkEl),
+      shops.some(drinkOf) ? card('Drinks Ordered', 'The drinks ordered most', drinkEl) : null,
       card('Visits per Month', 'The last 12 months', monthEl)] : null,
     h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/shop-add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a Shop')));
   fitStats();
@@ -852,6 +852,7 @@ async function shopFormView(editId) {
     saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; showErr('');
     try {
       const shop = { ...(existing || {}), ...d, id: existing?.id || uid(), created: existing?.created || Date.now(), photo };
+      if (shop.city) delete shop.check; // saving with a city confirms the shop
       await putShop(shop);
       clearTimeout(draftTimer); await delMeta('shopDraft');
       toast(editId ? 'Saved' : 'Shop added');
@@ -887,6 +888,7 @@ async function shopDetailView(id) {
     s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : null,
     h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
     h('p', { class: 'muted', style: 'margin:0 0 10px' }, shopPlace(s)),
+    s.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), s.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete s.check; await putShop(s); toast('Note cleared'); shopDetailView(id); } }, 'Clear Note')) : null,
     stars(s.rating),
     h('dl', { class: 'facts' },
       h('dt', {}, 'Visited'), h('dd', {}, fmtDate(s.date).replace('Date unknown', 'Date unknown')),

@@ -244,7 +244,7 @@ export function flavorBars(bags, width, maxRows = 8) {
 }
 
 /* ---------- shops ---------- */
-export const drinkOf = (s) => (s.order === 'Other' ? 'Other' : s.order || 'Other');
+export const drinkOf = (s) => (s.order === 'Other' ? 'Other' : s.order || '');
 
 /** Ranked horizontal bars. rows: [{label, n, color, tip}] */
 function rankBars(rows, width, aria, caption, head) {
@@ -276,7 +276,7 @@ export function shopCountryLegend(shops) {
 
 export function drinkBars(shops, width) {
   const m = new Map();
-  for (const s of shops) { const d = drinkOf(s); m.set(d, (m.get(d) || 0) + 1); }
+  for (const s of shops) { const d = drinkOf(s); if (d) m.set(d, (m.get(d) || 0) + 1); } // visits with no drink recorded are left out
   const rows = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([d, n]) => ({ label: d, n, color: theme.dot, tip: `${d}: ${plural(n, 'visit')}` }));
   return rankBars(rows, width, 'Drinks ordered', 'Drinks ordered', ['Drink', 'Visits']);
