@@ -355,3 +355,21 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .toprated .grow { min-width: 0; display: flex; flex-direction: column; }
 .toprated b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toprated i { font-style: normal; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* advent */
+.advgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.advday { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; min-height: 104px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-decoration: none; text-align: center; overflow: hidden; }
+.advday b { font-family: var(--serif); font-size: 20px; font-weight: 600; }
+.advday span { font-size: 11px; line-height: 1.2; color: var(--muted); overflow-wrap: anywhere; max-height: 2.4em; overflow: hidden; }
+.advday.done span { color: var(--ink); }
+.advday.future { opacity: .72; }
+.advday.today { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.advdot { display: block; border-radius: 50%; background: var(--accent); flex: none; }
+.advdot.empty { width: 10px; height: 10px; background: transparent; border: 1.5px dashed var(--line); }
+.advavg { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 8px; }
+.advcard { display: block; text-decoration: none; color: var(--ink); margin-top: 12px; }
+.advstrip { display: block; text-decoration: none; margin-top: 14px; color: var(--ink); }
+.advdots { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin-top: 12px; }
+.advdots i { aspect-ratio: 1; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--aa) 45%, transparent); }
+.advdots i.on { background: var(--aa); border-color: var(--aa); }
+.advdots i.today { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--aa); }

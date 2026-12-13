@@ -4,6 +4,7 @@ import { searchCities, searchOSM, OSM_CREDIT } from './places.js';
 import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
+import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
 import { exportBackup, importBackup } from './backup.js';
 import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
@@ -274,7 +275,7 @@ async function shopsHome() {
       h('div', { class: 'toprated' }, best.map((s) => h('a', { href: `#/shop/${s.id}` }, h('span', { class: 'grow' }, h('b', {}, s.name), h('i', {}, [s.city, s.country && originLabel(s.country)].filter(Boolean).join(', '))), stars(s.rating))))] : null,
     shops.length ? null : h('a', { class: 'btile next', href: '#/shop-add', 'aria-label': 'Add your first shop', style: 'display:block;width:72px' }));
   const stats = h('div', { class: 'stats stats2' },
-    stat('Cities', cities.size, 'Different cities where he has had coffee.', '#/map'),
+    stat('Cities', cities.size, 'Different cities with a coffee shop visit.', '#/map'),
     stat('Countries', countries.size, 'Different countries your shop visits span.', '#/map'),
     stat('Top drink', topDrink ? topDrink[0] : '–', topDrink ? `${topDrink[0]} was ordered on ${topDrink[1]} visit${topDrink[1] === 1 ? '' : 's'}.` : 'Your most ordered drink shows up here.'));
   const latest = shops.length ? [...shops].sort((a, b) => b.created - a.created)[0] : null;
@@ -286,7 +287,7 @@ async function shopsHome() {
     homeIntro('shops'), hero,
     shops.length ? [stats, latestCard,
       card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))),
-      card('Drinks Ordered', 'What he orders most', drinkEl),
+      card('Drinks Ordered', 'The drinks ordered most', drinkEl),
       card('Visits per Month', 'The last 12 months', monthEl)] : null,
     h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/shop-add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a Shop')));
   fitStats();
@@ -297,7 +298,8 @@ async function homeView() {
   renderTabs('home');
   document.body.classList.add('sticky-save');
   if (sessionStorage.getItem('homeTab') === 'shops') return shopsHome();
-  const bags = (await getAllBags()).sort((a, b) => a.created - b.created);
+  const allBags = (await getAllBags()).sort((a, b) => a.created - b.created);
+  const bags = statBags(allBags);
   const single = bags.filter((b) => (b.origins || []).length === 1); // blends count as bags, not toward countries
   const countries = new Set(single.map((b) => b.origins[0]));
   const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean));
@@ -373,9 +375,21 @@ async function homeView() {
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
 
   const intro = homeIntro('bags');
+  const cals = await getCals(), nowY = new Date().getFullYear();
+  const cur = cals.find((c) => isActive(c)) || cals.find((c) => c.year === nowY);
+  let adventCard = null;
+  if (cur) {
+    const logged = new Map(allBags.filter((b) => b.advent?.cal === cur.id).map((b) => [b.advent.day, b])), slot = todaySlot(cur);
+    adventCard = h('a', { class: 'card advstrip', href: `#/advent/${cur.id}`, style: `background:${cur.colors.bg};--aa:${cur.colors.accent}` },
+      h('div', { class: 'row space' }, h('b', { style: 'font-family:var(--serif);font-size:20px;color:' + cur.colors.accent }, cur.name), h('span', { class: 'muted' }, `${logged.size} of 24`)),
+      h('div', { class: 'advdots', 'aria-label': `${logged.size} of 24 days logged` }, Array.from({ length: 24 }, (_, i) => h('i', { class: (logged.has(i + 1) ? 'on' : '') + (i + 1 === slot ? ' today' : '') }))));
+  } else if (new Date().getMonth() === 11) {
+    adventCard = h('a', { class: 'card advstrip', href: '#/advent-new', style: `background:${ONYX_2026.bg};--aa:${ONYX_2026.accent}` }, h('b', { style: 'font-family:var(--serif);font-size:20px;color:' + ONYX_2026.accent }, 'Start This Year’s Advent Calendar'));
+  }
   view.replaceChildren(
     intro,
     hero,
+    adventCard,
     bags.length ? [
       stats,
       latestCard,
@@ -416,12 +430,17 @@ async function bagsView() {
   draw();
 }
 
-async function formView(editId) {
+async function formView(editId, adv) {
   renderTabs('add');
   document.body.classList.add('sticky-save');
   const existing = editId ? await getBag(editId) : null;
   if (editId && !existing) return go('#/bags');
   const all = await getAllBags();
+  const advCal = adv ? (await getCals()).find((c) => c.id === adv.cal) : null;
+  if (adv && (!advCal || !(adv.day >= 1 && adv.day <= 24))) return go('#/advent');
+  const loggedDay = advCal && all.find((b) => b.advent?.cal === adv.cal && b.advent.day === adv.day);
+  if (loggedDay) return go(`#/bag/${loggedDay.id}`);
+  if (advCal) themeAdvent(advCal);
   const byRecent = [...all].sort((a, b) => b.created - a.created);
   const roasters = [...new Set(byRecent.map((b) => b.roaster).filter(Boolean))];
   const wheres = [...new Set(byRecent.map((b) => b.boughtAt).filter(Boolean))];
@@ -435,7 +454,12 @@ async function formView(editId) {
   let d, photos, restored = false;
   const snapPhotos = () => ({ front: photos.front, back: photos.back, insert: photos.insert });
   if (existing) { d = structuredClone({ ...existing, photos: undefined }); photos = { front: existing.photos?.front, back: existing.photos?.back, insert: existing.photos?.insert }; }
-  else {
+  else if (advCal) {
+    const plan = advCal.lineup?.[adv.day] || {};
+    d = { ...blank(), roaster: advCal.roaster || '', name: plan.name || '', origins: [...(plan.origins || [])], process: plan.process || '',
+      date: { value: dayDate(advCal, adv.day), precision: 'day' }, advent: { cal: adv.cal, day: adv.day } };
+    photos = {};
+  } else {
     const draft = await getMeta('draft');
     const quiet = sessionStorage.getItem('quietRestore') === '1'; sessionStorage.removeItem('quietRestore');
     if (draft) { const { photos: dp, ...rest } = draft; d = { ...blank(), ...rest }; photos = { front: dp?.front, back: dp?.back, insert: dp?.insert }; restored = !quiet; }
@@ -446,7 +470,7 @@ async function formView(editId) {
   /* --- draft: new bags survive an accidental tab tap or an interruption --- */
   let draftTimer, dirty = false;
   const saveDraft = () => {
-    if (editId) return;
+    if (editId || advCal) return;
     dirty = true; clearTimeout(draftTimer);
     draftTimer = setTimeout(() => { const has = photos.front || photos.back || photos.insert || d.roaster || d.name || d.origins.length || d.notes; if (has) putMeta('draft', { ...d, photos: snapPhotos() }); }, 400);
   };
@@ -526,8 +550,9 @@ async function formView(editId) {
       d.roaster = known || d.roaster.trim(); d.name = d.name.trim(); d.region = d.region.trim(); d.boughtAt = d.boughtAt.trim();
       const bag = { ...(existing || {}), ...d, photos: { ...snapPhotos(), ...(existing?.photos?.insert2 ? { insert2: existing.photos.insert2 } : {}) } };
       await putBag(bag);
-      clearTimeout(draftTimer); await delMeta('draft');
+      clearTimeout(draftTimer); if (!advCal) await delMeta('draft');
       if (editId) { toast('Saved'); return go(`#/bag/${bag.id}`); }
+      if (advCal) { toast(`Day ${adv.day} logged`); return go(`#/advent/${adv.cal}`); }
       toast('Bag added'); go(`#/bag/${bag.id}`);
     } catch (e) {
       console.error(e); saveBtn.disabled = false; saveBtn.textContent = editId ? 'Save Changes' : 'Save Bag';
@@ -544,7 +569,7 @@ async function formView(editId) {
     h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { value: d.notes, onInput: (e) => { d.notes = e.target.value; saveDraft(); } })));
 
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit bag' : 'Add a Bag'), editId ? h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(`#/bag/${editId}`); } }, 'Cancel') : null),
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit bag' : advCal ? `Advent Day ${adv.day}` : 'Add a Bag'), editId ? h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(`#/bag/${editId}`); } }, 'Cancel') : null),
     restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('draft'); formView(); } }, 'Start Over')) : null,
     errBox,
     frontPicker,
@@ -575,7 +600,7 @@ async function detailView(id) {
     b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { delete b.check; await putBag(b); toast('Note cleared'); detailView(id); } }, 'Clear Note')) : null,
     h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
       row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
-      row('Date', fmtDate(bagDate(b))), row('Bought at', b.boughtAt), row('Notes', b.notes))),
+      row('Advent', b.advent ? `Day ${b.advent.day}` : ''), row('Date', fmtDate(bagDate(b))), row('Bought at', b.boughtAt), row('Notes', b.notes))),
     h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos? This cannot be undone.')) { await deleteBag(b.id); toast('Deleted'); go('#/bags'); } } }, 'Delete Bag'));
 }
 
@@ -605,7 +630,7 @@ async function loadGeo() {
 
 async function mapView() {
   renderTabs('map');
-  const bags = await getAllBags();
+  const bags = statBags(await getAllBags());
   const features = await loadGeo();
 
   // bags per Natural Earth shape; Hawaii bags are kept apart from the mainland US
@@ -805,8 +830,8 @@ async function shopFormView(editId) {
   const picker = photoSlot({ label: 'Photo', hint: 'Optional', blob: photo, onChange: (b) => { photo = b; touch(); } });
   const orderBox = h('div');
   const drawOrder = () => orderBox.replaceChildren(
-    h('div', { class: 'chips', role: 'group', 'aria-label': 'What he ordered' }, DRINKS.map((o) => h('button', { type: 'button', class: 'chip' + (d.order === o ? ' on' : ''), 'aria-pressed': String(d.order === o), onClick: () => { d.order = d.order === o ? '' : o; touch(); drawOrder(); } }, o))),
-    d.order === 'Other' ? h('input', { style: 'margin-top:10px', placeholder: 'What did he order?', value: d.orderOther || '', 'aria-label': 'What he ordered', onInput: (e) => { d.orderOther = e.target.value; touch(); } }) : null);
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'Drink ordered' }, DRINKS.map((o) => h('button', { type: 'button', class: 'chip' + (d.order === o ? ' on' : ''), 'aria-pressed': String(d.order === o), onClick: () => { d.order = d.order === o ? '' : o; touch(); drawOrder(); } }, o))),
+    d.order === 'Other' ? h('input', { style: 'margin-top:10px', placeholder: 'What was ordered?', value: d.orderOther || '', 'aria-label': 'Drink ordered', onInput: (e) => { d.orderOther = e.target.value; touch(); } }) : null);
   drawOrder();
 
   const saveBtn = h('button', { class: 'primary block', type: 'button', onClick: save }, editId ? 'Save Changes' : 'Save Shop');
@@ -905,6 +930,109 @@ async function shopsMapView(seg) {
     shops.length ? null : h('p', { class: 'muted' }, 'Add a shop, or load sample shops in Settings, to see pins appear.'));
 }
 
+/* ---------- advent calendars ---------- */
+const getCals = async () => (await getMeta('calendars')) || [];
+const putCals = (c) => putMeta('calendars', c);
+const THEME_VARS = ['--bg', '--surface', '--line', '--accent', '--accent-ink', '--control-edge'];
+function themeAdvent(cal) {
+  const b = document.body.style, { bg, accent } = cal.colors;
+  b.setProperty('--bg', bg); b.setProperty('--surface', `color-mix(in srgb, ${bg} 82%, #fff)`); b.setProperty('--line', `color-mix(in srgb, ${bg} 66%, #fff)`);
+  b.setProperty('--accent', accent); b.setProperty('--accent-ink', bg); b.setProperty('--control-edge', `color-mix(in srgb, ${accent} 55%, ${bg})`);
+  document.documentElement.style.background = bg;
+}
+const clearAdventTheme = () => { THEME_VARS.forEach((v) => document.body.style.removeProperty(v)); document.documentElement.style.background = ''; };
+const adventBagsOff = () => localStorage.getItem('adventInStats') === '0';
+const statBags = (all) => (adventBagsOff() ? all.filter((b) => !b.advent) : all);
+
+async function adventListView() {
+  renderTabs('home');
+  const cals = (await getCals()).sort((a, b) => b.year - a.year);
+  const all = await getAllBags();
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, 'Advent Calendars'), h('a', { class: 'btn', href: '#/', style: 'min-height:44px' }, 'Home')),
+    cals.length ? cals.map((c) => {
+      const mine = all.filter((b) => b.advent?.cal === c.id), avg = average(mine);
+      return h('a', { class: 'card advcard', href: `#/advent/${c.id}`, style: `border-left:8px solid ${c.colors.accent};background:${c.colors.bg}` },
+        h('div', { style: 'font-weight:600;font-size:18px' }, c.name), h('div', { class: 'muted' }, `${c.year} · ${mine.length} of 24 logged${avg ? ` · average ${avg.toFixed(1)}` : ''}`));
+    }) : h('p', { class: 'muted' }, 'No calendars yet.'),
+    h('a', { class: 'btn primary block', href: '#/advent-new', style: 'margin-top:16px' }, 'Start a Calendar'));
+}
+
+async function adventFormView(editId) {
+  renderTabs('home');
+  const cals = await getCals();
+  const ex = editId ? cals.find((c) => c.id === editId) : null;
+  if (editId && !ex) return go('#/advent');
+  const year = new Date().getFullYear();
+  const c = ex ? structuredClone(ex) : { id: uid(), name: `Onyx Advent ${year}`, year, start: `${year}-12-01`, roaster: 'Onyx Coffee Lab', colors: { ...ONYX_2026 }, lineup: {} };
+  const err = h('div', { class: 'form-err', hidden: true });
+  const lineupIn = h('textarea', { rows: 8, placeholder: 'Day 1, Ethiopia, Guji, Natural\nDay 2, Colombia, Washed', 'aria-label': 'Lineup' });
+  const swatch = (key, label) => h('label', { class: 'f' }, h('span', {}, label), h('input', { type: 'color', value: c.colors[key], onInput: (e) => { c.colors[key] = e.target.value; themeAdvent(c); } }));
+  themeAdvent(c);
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, ex ? 'Edit Calendar' : 'Start a Calendar'), h('a', { class: 'back', href: ex ? `#/advent/${c.id}` : '#/advent' }, 'Cancel')),
+    err,
+    h('label', { class: 'f' }, h('span', {}, 'Name'), h('input', { value: c.name, autocapitalize: 'words', onInput: (e) => { c.name = e.target.value; } })),
+    h('label', { class: 'f' }, h('span', {}, 'Year'), h('input', { type: 'number', inputMode: 'numeric', value: c.year, onInput: (e) => { c.year = +e.target.value || c.year; } })),
+    h('label', { class: 'f' }, h('span', {}, 'Start Date (Day 1)'), h('input', { type: 'date', value: c.start, onInput: (e) => { if (e.target.value) c.start = e.target.value; } })),
+    h('label', { class: 'f' }, h('span', {}, 'Roaster'), h('input', { value: c.roaster, autocapitalize: 'words', onInput: (e) => { c.roaster = e.target.value; } })),
+    h('div', { class: 'row', style: 'gap:16px' }, swatch('bg', 'Box Color'), swatch('accent', 'Accent Color')),
+    h('button', { type: 'button', class: 'linkbtn', onClick: () => { c.colors = { ...ONYX_2026 }; themeAdvent(c); adventFormView(editId); } }, 'Use the 2026 Onyx Colors'),
+    ex ? null : h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Paste the Lineup (optional)'), lineupIn, h('p', { class: 'muted hint' }, 'One coffee per line. Start a line with the day number, then add the origin and process.')),
+    h('div', { class: 'savebar' }, h('button', { class: 'primary block', type: 'button', onClick: async () => {
+      if (!c.name.trim()) { err.hidden = false; err.textContent = 'Give the calendar a name.'; return; }
+      c.name = c.name.trim();
+      if (!ex && lineupIn.value.trim()) c.lineup = parseLineup(lineupIn.value);
+      await putCals([...cals.filter((x) => x.id !== c.id), c]);
+      go(`#/advent/${c.id}`);
+    } }, ex ? 'Save Changes' : 'Start Calendar')));
+}
+
+async function adventView(id) {
+  renderTabs('home');
+  const cals = await getCals();
+  const cal = cals.find((c) => c.id === id);
+  if (!cal) return go('#/advent');
+  themeAdvent(cal);
+  const mine = (await getAllBags()).filter((b) => b.advent?.cal === id);
+  const byDay = new Map(mine.map((b) => [b.advent.day, b]));
+  const todayStr = new Date().toISOString().slice(0, 10), slot = todaySlot(cal, todayStr), avg = average(mine);
+  const cells = [];
+  for (let n = 1; n <= 24; n++) {
+    const b = byDay.get(n), date = dayDate(cal, n), past = date < todayStr, plan = cal.lineup?.[n];
+    const r = b ? b.rating || 0 : 0;
+    const dot = b ? h('i', { class: 'advdot', style: `width:${12 + r * 4}px;height:${12 + r * 4}px;opacity:${0.4 + r * 0.12}` }) : null;
+    const cap = b ? (b.name || (b.origins || []).map(originLabel).join(', ') || b.roaster || '') : past ? 'Not logged yet' : plan ? (plan.name || (plan.origins || []).map(originLabel).join(', ')) : '';
+    cells.push(h('a', { class: 'advday' + (n === slot ? ' today' : '') + (b ? ' done' : '') + (!b && !past && n !== slot ? ' future' : ''), href: b ? `#/bag/${b.id}` : `#/advent-log/${cal.id}/${n}`, 'aria-label': `Day ${n}${b ? ', logged' : ''}` },
+      h('b', {}, String(n)), dot || h('i', { class: 'advdot empty' }), h('span', {}, cap)));
+  }
+  const lineupSheet = () => {
+    const close = () => { scrim.remove(); sheet.remove(); };
+    const ta = h('textarea', { rows: 9, 'aria-label': 'Lineup', placeholder: 'Day 1, Ethiopia, Guji, Natural' });
+    const scrim = h('div', { class: 'sheet-scrim', onClick: close });
+    const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Paste the Lineup' },
+      h('div', { class: 'row space' }, h('h2', { style: 'margin:0;font-size:22px' }, 'Paste the Lineup'), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+      h('p', { class: 'muted hint' }, 'One coffee per line. Start with the day number, then origin and process. It fills in each day. You add photos and ratings.'), ta,
+      h('button', { class: 'primary block', type: 'button', style: 'margin-top:12px', onClick: async () => {
+        const parsed = parseLineup(ta.value), n = Object.keys(parsed).length;
+        if (!n) { toast('Nothing found to import'); return; }
+        cal.lineup = { ...(cal.lineup || {}), ...parsed };
+        await putCals([...cals.filter((x) => x.id !== cal.id), cal]); close(); toast(`Filled in ${n} day${n === 1 ? '' : 's'}`); adventView(id);
+      } }, 'Fill In the Days'));
+    document.body.append(scrim, sheet);
+  };
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('a', { class: 'back', href: '#/advent' }, '‹ All Calendars'), h('a', { class: 'btn', href: `#/advent-edit/${cal.id}`, style: 'min-height:44px' }, 'Edit')),
+    h('h1', { style: 'margin-bottom:2px' }, cal.name),
+    h('p', { class: 'hero-sub', style: 'margin:0 0 14px' }, `${cal.year} · ${mine.length} of 24 logged`),
+    avg ? h('div', { class: 'advavg' }, h('span', { class: 'hero-n', style: 'font-size:48px' }, avg.toFixed(1)), h('span', { class: 'muted' }, ' average rating')) : null,
+    slot && !byDay.get(slot) ? h('a', { class: 'btn primary block', href: `#/advent-log/${cal.id}/${slot}`, style: 'margin:12px 0' }, `Log Day ${slot}`) : null,
+    h('div', { class: 'advgrid' }, cells),
+    h('button', { class: 'block', type: 'button', style: 'margin-top:16px', onClick: lineupSheet }, 'Paste the Lineup'),
+    h('button', { class: 'danger block', type: 'button', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this calendar? The bags you logged stay in your collection.')) { await putCals(cals.filter((x) => x.id !== cal.id)); toast('Calendar deleted'); go('#/advent'); } } }, 'Delete Calendar'));
+  view.querySelector('.advday.today')?.scrollIntoView?.({ block: 'center' });
+}
+
 async function settingsView() {
   renderTabs('settings');
   const bags = await getAllBags();
@@ -926,6 +1054,10 @@ async function settingsView() {
       h('p', { style: 'margin-top:0' }, `${bags.length} bag${bags.length === 1 ? '' : 's'} on this phone. A backup is one file with all bags, shops and photos. Save it to iCloud Drive or Files from the share sheet.`),
       h('button', { class: 'primary block', onClick: async () => { const r = await exportBackup(); if (r !== 'cancelled') toast('Backup ready'); } }, 'Export Backup'),
       h('button', { class: 'block', style: 'margin-top:12px', onClick: () => fileIn.click() }, 'Import Backup'), fileIn),
+    h('h2', {}, 'Advent'),
+    h('div', { class: 'card' },
+      h('a', { class: 'btn block', href: '#/advent' }, 'Advent Calendars'),
+      h('label', { class: 'tgl-row', style: 'margin-top:12px' }, h('span', {}, 'Include Advent Bags in Stats and Map'), h('input', { type: 'checkbox', role: 'switch', class: 'tgl', checked: !adventBagsOff(), onChange: (e) => localStorage.setItem('adventInStats', e.target.checked ? '1' : '0') }))),
     h('h2', {}, 'Sample data (for testing)'),
     h('div', { class: 'card' },
       h('p', { style: 'margin-top:0' }, 'Sample bags are labelled “sample” and are kept separate from your real entries. Removing them never touches real bags.'),
@@ -938,7 +1070,8 @@ async function settingsView() {
 
 /* ---------- router ---------- */
 async function route() {
-  const [, path = '', arg] = location.hash.split('/');
+  const [, path = '', arg, arg2] = location.hash.split('/');
+  clearAdventTheme();
   window.scrollTo(0, 0);
   document.body.classList.remove('sticky-save');
   try {
@@ -951,6 +1084,10 @@ async function route() {
     else if (path === 'shop-add') await shopFormView();
     else if (path === 'shop-edit') await shopFormView(arg);
     else if (path === 'shop') await shopDetailView(arg);
+    else if (path === 'advent') await (arg ? adventView(arg) : adventListView());
+    else if (path === 'advent-new') await adventFormView();
+    else if (path === 'advent-edit') await adventFormView(arg);
+    else if (path === 'advent-log') await formView(null, { cal: arg, day: +arg2 });
     else if (path === 'settings') await settingsView();
     else go('#/');
   } catch (e) { console.error(e); view.replaceChildren(h('div', { class: 'empty' }, 'Something went wrong: ' + e.message)); }

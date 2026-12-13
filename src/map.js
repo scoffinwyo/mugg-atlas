@@ -1,6 +1,7 @@
 // One world map (Natural Earth projection) showing the coffee belt. Pure functions: data in, SVG string out.
 import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
+import { regionOf, regionColor, inkOn } from './charts.js';
 
 export const CREDIT = 'Made with Natural Earth';
 const TROPIC = 23.4366;
@@ -182,7 +183,8 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     const maxN = Math.max(...items.map((i) => i.n));
     bubbles = items.slice().sort((a, b) => b.n - a.n).map((it) => {
       const r = circleRadius(it.n, maxN, width), x = it.x.toFixed(1), y = it.y.toFixed(1), nm = it.f.properties.NAME_EN;
-      return `<circle class="pc" cx="${x}" cy="${y}" r="${r.toFixed(1)}"/>${r >= 8.5 ? `<text class="pc-n" x="${x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle">${it.n}</text>` : ''}`
+      const fill = regionColor(regionOf(it.k || canonicalCountry(nm) || nm));
+      return `<circle class="pc" cx="${x}" cy="${y}" r="${r.toFixed(1)}" style="fill:${fill}"/>${r >= 8.5 ? `<text class="pc-n" x="${x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" style="fill:${inkOn(fill)}">${it.n}</text>` : ''}`
         + `<circle class="hit" cx="${x}" cy="${y}" r="${Math.max(r, 15).toFixed(1)}" data-country="${esc(nm)}" role="button" tabindex="0" aria-label="${esc(shortName(nm))}, ${it.n} bag${it.n > 1 ? 's' : ''}"/>`;
     }).join('');
     key = true;
@@ -263,9 +265,11 @@ export function renderShopsMap(view, features, shops, width = 360, maxHeight = 6
   let pins = '', hits = '';
   clusters.forEach((c, i) => {
     const n = c.shops.length, label = n === 1 ? c.shops[0].name : `${n} shops`;
+    const regs = new Set(c.shops.map((s) => (s.country ? regionOf(canonicalCountry(s.country) || s.country) : 'Unknown')));
+    const fill = regs.size === 1 && !regs.has('Unknown') ? regionColor([...regs][0]) : null, st = fill ? ` style="fill:${fill}"` : '';
     pins += n === 1
-      ? `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5.5"/>`
-      : `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10"/><text class="pin-n" x="${c.x.toFixed(1)}" y="${(c.y + 4.5).toFixed(1)}" text-anchor="middle">${n}</text>`;
+      ? `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5.5"${st}/>`
+      : `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10"${st}/><text class="pin-n" x="${c.x.toFixed(1)}" y="${(c.y + 4.5).toFixed(1)}" text-anchor="middle" style="fill:${inkOn(fill || '#cb9d69')}">${n}</text>`;
     hits += `<circle class="hit" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="16" data-pin="${i}" role="button" tabindex="0" aria-label="${esc(label)}"/>`;
   });
   const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${land}${pins}${hits}</svg>`;

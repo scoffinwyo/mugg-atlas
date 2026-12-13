@@ -155,7 +155,7 @@ const fit = (text, w) => { const max = Math.floor((w - 10) / CH); if (text.lengt
 
 export const REGION_COLORS = [['Latin America', '#7fb0a2'], ['Africa and Arabia', '#d4a35f'], ['Asia and Pacific', '#a98aa3'], ['Other', '#86a3b8']];
 export const BLEND_COLOR = '#7d8a7a', UNKNOWN_COLOR = '#4f4a45';
-const regionColor = (r) => (r === 'Blend' ? BLEND_COLOR : r === 'Unknown' ? UNKNOWN_COLOR : (REGION_COLORS.find(([n]) => n === r) || REGION_COLORS[3])[1]);
+export const regionColor = (r) => (r === 'Blend' ? BLEND_COLOR : r === 'Unknown' ? UNKNOWN_COLOR : (REGION_COLORS.find(([n]) => n === r) || REGION_COLORS[3])[1]);
 export const regionOf = (origin) => REGIONS[origin] || 'Other';
 
 /** Where the coffee comes from: regions (blocks) split into countries. Returns { html, leaves, regions } where leaves[i] = { title, heading, bags }. */

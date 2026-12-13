@@ -1,4 +1,4 @@
-import { getAllBags, putBag, getAllShops, putShop, deleteSampleBags, deleteSampleShops } from './db.js';
+import { getMeta, putMeta, getAllBags, putBag, getAllShops, putShop, deleteSampleBags, deleteSampleShops } from './db.js';
 import { blobToDataUrl, dataUrlToBlob } from './photos.js';
 
 const VERSION = 2;
@@ -14,7 +14,7 @@ export async function buildBackup() {
   }
   const shops = [];
   for (const sh of await getAllShops()) shops.push({ ...sh, photo: sh.photo ? await blobToDataUrl(sh.photo) : undefined });
-  return new Blob([JSON.stringify({ app: 'coffee-atlas', version: VERSION, exported: new Date().toISOString(), bags: out, shops })], { type: 'application/json' });
+  return new Blob([JSON.stringify({ app: 'coffee-atlas', version: VERSION, exported: new Date().toISOString(), bags: out, shops, calendars: (await getMeta('calendars')) || [] })], { type: 'application/json' });
 }
 
 export async function exportBackup() {
@@ -54,5 +54,8 @@ export async function importBackup(file) {
     if (haveShops.has(sh.id)) { skipped++; continue; }
     await putShop({ ...sh, photo: sh.photo ? await dataUrlToBlob(sh.photo) : undefined }); shopsAdded++;
   }
-  return { added, shopsAdded, skipped };
+  const haveCals = (await getMeta('calendars')) || [], calIds = new Set(haveCals.map((c) => c.id));
+  const newCals = (data.calendars || []).filter((c) => !calIds.has(c.id));
+  if (newCals.length) await putMeta('calendars', [...haveCals, ...newCals]);
+  return { added: added + newCals.length, shopsAdded, skipped };
 }
