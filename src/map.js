@@ -19,8 +19,8 @@ export const VIEWS = [
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
   { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38],
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]), centerLon: 21 },
-  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 36],
-    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-112, -11]), centerLon: 112 }
+  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 30],
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-112, 0]), centerLon: 112 }
 ];
 
 // Sequential classes, ColorBrewer logic: light = few bags, dark = many. Colours live in CSS (.k0..k4).
