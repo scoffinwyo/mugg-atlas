@@ -296,7 +296,17 @@ async function homeView() {
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest bag'), h('div', { style: 'font-weight:600;font-size:17px' }, bagTitle(latest), sampleTag(latest)),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
 
+  const intro = h('header', { class: 'intro' },
+    h('h1', {}, 'Mugg Coffee Atlas'),
+    h('p', { class: 'intro-lead' }, 'Save every coffee bag with a photo, then see where it came from and what you liked.'),
+    h('nav', { class: 'chips intro-links', 'aria-label': 'What you can do here' },
+      h('a', { class: 'btn chip', href: '#/add' }, 'Add a bag'),
+      h('a', { class: 'btn chip', href: '#/bags' }, 'Browse bags'),
+      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'beans') }, 'Bean map'),
+      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'shops') }, 'Coffee shops'),
+      h('a', { class: 'btn chip', href: '#/settings' }, 'Back up')));
   view.replaceChildren(
+    intro,
     hero,
     bags.length ? [
       stats,
