@@ -838,7 +838,7 @@ async function shopFormView(editId) {
       try {
         const list = await searchOSM(q, ctl.signal);
         results.replaceChildren(...list.map((r) => h('button', { type: 'button', class: 'rrow', onClick: () => choose(r) },
-          h('b', {}, r.name), h('span', { class: 'muted' }, [r.address, r.country].filter(Boolean).join(' · ')))));
+          h('b', {}, r.name), h('span', { class: 'muted' }, [r.address, r.country === 'United States of America' ? 'USA' : r.country].filter(Boolean).join(' · ')))));
         results.hidden = !list.length;
         status.replaceChildren(...(list.length ? [] : ['No match. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; d.name = d.name || q; drawIdentity(); } }, 'Enter It Yourself')]));
       } catch (err) {
