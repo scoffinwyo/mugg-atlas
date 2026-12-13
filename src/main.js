@@ -843,7 +843,7 @@ async function route() {
     else if (path === 'add') await formView();
     else if (path === 'edit') await formView(arg);
     else if (path === 'bag') await detailView(arg);
-    else if (path === 'map') await mapView();
+    else if (path === 'map') { sessionStorage.removeItem('mapView'); sessionStorage.removeItem('shopView'); await mapView(); } // opening the Map always starts on the world view
     else if (path === 'shop-add') await shopFormView();
     else if (path === 'shop-edit') await shopFormView(arg);
     else if (path === 'shop') await shopDetailView(arg);
