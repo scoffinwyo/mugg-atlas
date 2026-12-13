@@ -73,10 +73,25 @@ const ICONS = {
 function renderTabs(active) {
   tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
     const a = h('a', { href, class: active === k ? 'active' : '' });
+    if (k === 'add') a.addEventListener('click', (e) => { e.preventDefault(); addChooser(); });
     a.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
     a.append(label);
     return a;
   }));
+}
+
+/** The Add tab asks what is being added, so it is never ambiguous. */
+function addChooser() {
+  const close = () => { scrim.remove(); sheet.remove(); };
+  const scrim = h('div', { class: 'sheet-scrim', onClick: close });
+  const go = (href) => () => { close(); location.hash = href; };
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'What Are You Adding' },
+    h('div', { class: 'row space' }, h('h2', { style: 'margin:0;font-size:22px' }, 'What Are You Adding'), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+    h('div', { style: 'height:12px' }),
+    h('button', { class: 'btn primary block', type: 'button', style: 'min-height:56px;font-size:18px', onClick: go('#/add') }, 'Add a Bag'),
+    h('div', { style: 'height:10px' }),
+    h('button', { class: 'btn block', type: 'button', style: 'min-height:56px;font-size:18px', onClick: go('#/shop-add') }, 'Add a Shop'));
+  document.body.append(scrim, sheet);
 }
 
 /* ---------- reusable widgets ---------- */
