@@ -61,6 +61,7 @@ label.f > span, .lbl { display: block; font-size: 14px; color: var(--muted); mar
 @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 .bag { display: block; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .bag img { width: 100%; aspect-ratio: 3/4; object-fit: cover; display: block; background: var(--line); }
+.bag .noimg { width: 100%; height: auto; aspect-ratio: 3/4; border-radius: 0; background: var(--line); }
 .bag .meta { padding: 10px 12px 12px; }
 .bag .t { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bag .s { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

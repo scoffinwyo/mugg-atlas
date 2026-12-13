@@ -67,12 +67,13 @@ const sampleTag = (b) => (b.sample ? h('span', { class: 'tag-sample' }, 'sample'
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
   bags: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h5"/>',
+  shops: '<path d="M5 9h11v4a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5v2.5M12 3.5v2.5"/>',
   add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
   map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'
 };
 function renderTabs(active) {
-  tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
+  tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['shops', '#/shops', 'Shops'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
     const a = h('a', { href, class: active === k ? 'active' : '' });
     if (k === 'add') a.addEventListener('click', (e) => { e.preventDefault(); addChooser(); });
     a.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -404,6 +405,35 @@ async function homeView() {
   document.fonts?.ready.then(fitStats);
 }
 
+async function shopsView() {
+  renderTabs('shops');
+  const shops = await getAllShops();
+  let q = '', sort = 'recent';
+  const grid = h('div', { class: 'grid' });
+  const draw = () => {
+    const needle = q.toLowerCase();
+    const list = shops.filter((s) => !needle || [s.name, s.city, s.country, s.address, s.order].join(' ').toLowerCase().includes(needle));
+    const dateKey = (s) => s.date?.value || '';
+    if (sort === 'recent') list.sort((a, b) => b.created - a.created);
+    if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
+    if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    if (sort === 'place') list.sort((a, b) => (a.city ? 0 : 1) - (b.city ? 0 : 1) || shopPlace(a).localeCompare(shopPlace(b)) || shopTitle(a).localeCompare(shopTitle(b)));
+    grid.replaceChildren(...list.map((s) => h('a', { class: 'bag', href: `#/shop/${s.id}` },
+      s.photo ? h('img', { src: urlFor(s.photo), alt: '', loading: 'lazy' }) : h('div', { class: 'noimg' }),
+      h('div', { class: 'meta' }, h('div', { class: 't' }, shopTitle(s), sampleTag(s)), h('div', { class: 's' }, shopPlace(s) || (s.check ? 'Needs a city' : ' ')), h('div', { class: 'badge' }, stars(s.rating))))));
+    if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, shops.length ? 'No matches.' : 'No shops yet.'));
+  };
+  const cities = new Set(shops.filter((s) => s.city).map((s) => `${s.city}|${s.country || ''}`)).size, countries = new Set(shops.map((s) => s.country).filter(Boolean)).size;
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, 'Shops'), h('a', { class: 'btn', href: '#/shop-add', style: 'min-height:44px' }, 'Add a Shop')),
+    shops.length ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, `${shops.length} shop${shops.length === 1 ? '' : 's'} · ${cities} cit${cities === 1 ? 'y' : 'ies'} · ${countries} countr${countries === 1 ? 'y' : 'ies'}`) : null,
+    h('div', { class: 'row' },
+      h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search name, city, drink…', onInput: (e) => { q = e.target.value; draw(); } })),
+      h('select', { style: 'width:auto', 'aria-label': 'Sort', onChange: (e) => { sort = e.target.value; draw(); } }, h('option', { value: 'recent' }, 'Recently added'), h('option', { value: 'date' }, 'Visit date'), h('option', { value: 'rating' }, 'Rating'), h('option', { value: 'place' }, 'Place'))),
+    h('div', { style: 'height:14px' }), grid);
+  draw();
+}
+
 async function bagsView() {
   renderTabs('bags');
   const bags = (await getAllBags());
@@ -732,10 +762,10 @@ const shopTitle = (s) => s.name || 'Coffee shop';
 const shopPlace = (s) => [s.city, s.country === 'United States of America' ? 'USA' : s.country].filter(Boolean).join(', ');
 
 async function shopFormView(editId) {
-  renderTabs(editId ? 'map' : 'add');
+  renderTabs(editId ? 'shops' : 'add');
   document.body.classList.add('sticky-save');
   const existing = editId ? await getShop(editId) : null;
-  if (editId && !existing) return go('#/map');
+  if (editId && !existing) return go('#/shops');
   const today = new Date().toISOString().slice(0, 10);
   const blank = { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
   const draft = !editId && sessionStorage.getItem('quietRestoreShop') !== '1' ? await getMeta('shopDraft') : null;
@@ -866,7 +896,7 @@ async function shopFormView(editId) {
 
   view.replaceChildren(
     h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, editId ? 'Edit Shop' : 'Add a Shop'),
-      h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(editId ? `#/shop/${editId}` : '#/map'); } }, 'Cancel')),
+      h('button', { class: 'back', type: 'button', onClick: () => { if (!dirty || confirm('Discard your changes?')) go(editId ? `#/shop/${editId}` : '#/shops'); } }, 'Cancel')),
     restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('shopDraft'); sessionStorage.setItem('quietRestoreShop', '1'); await shopFormView(); sessionStorage.removeItem('quietRestoreShop'); } }, 'Start Over')) : null,
     errBox,
     identity,
@@ -879,12 +909,12 @@ async function shopFormView(editId) {
 }
 
 async function shopDetailView(id) {
-  renderTabs('map');
+  renderTabs('shops');
   const s = await getShop(id);
-  if (!s) return go('#/map');
+  if (!s) return go('#/shops');
   const order = s.order === 'Other' ? (s.orderOther || 'Other') : s.order;
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('button', { class: 'back', type: 'button', onClick: () => go('#/map') }, '‹ Map'), h('a', { class: 'btn', href: `#/shop-edit/${s.id}` }, 'Edit')),
+    h('div', { class: 'topbar' }, h('button', { class: 'back', type: 'button', onClick: () => go('#/shops') }, '‹ Shops'), h('a', { class: 'btn', href: `#/shop-edit/${s.id}` }, 'Edit')),
     s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : null,
     h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
     h('p', { class: 'muted', style: 'margin:0 0 10px' }, shopPlace(s)),
@@ -895,7 +925,7 @@ async function shopDetailView(id) {
       order ? [h('dt', {}, 'Ordered'), h('dd', {}, order)] : null,
       s.address ? [h('dt', {}, 'Address'), h('dd', {}, s.address)] : null,
       s.notes ? [h('dt', {}, 'Notes'), h('dd', {}, s.notes)] : null),
-    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted'); go('#/map'); } } }, 'Delete Shop'));
+    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted'); go('#/shops'); } } }, 'Delete Shop'));
 }
 
 /** Shops mode of the Map tab. */
@@ -1089,6 +1119,7 @@ async function route() {
   try {
     if (path === '' ) await homeView();
     else if (path === 'bags') await bagsView();
+    else if (path === 'shops') await shopsView();
     else if (path === 'add') await formView();
     else if (path === 'edit') await formView(arg);
     else if (path === 'bag') await detailView(arg);
