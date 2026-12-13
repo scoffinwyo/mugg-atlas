@@ -240,3 +240,67 @@ export function flavorBars(bags, width, maxRows = 8) {
   const table = srTable('Flavor notes by region', ['Flavor note', ...kinds], tbl);
   return `<svg viewBox="0 0 ${width} ${H}" width="${width}" height="${H}" role="img" aria-label="Most common flavor notes, split by coffee region">${g}</svg>${legend(kinds.filter((k) => used.has(k)).map((k) => [k, regionColor(k)]))}${table}`;
 }
+
+/* ---------- shops ---------- */
+export const drinkOf = (s) => (s.order === 'Other' ? 'Other' : s.order || 'Other');
+
+/** Ranked horizontal bars. rows: [{label, n, color, tip}] */
+function rankBars(rows, width, aria, caption, head) {
+  if (!rows.length) return null;
+  const LW = 110, rowH = 30, barH = 16, R = 28, T = 4, H = T + rows.length * rowH + 4;
+  const scale = (width - LW - R) / rows[0].n;
+  let g = '';
+  rows.forEach((r, i) => {
+    const cy = T + rowH * (i + 0.5), y = cy - barH / 2, w = Math.max(3, r.n * scale), rr = Math.min(4, w / 2);
+    g += `<text class="rowlab" x="0" y="${cy + 4}">${esc(fit(r.label, LW + 6) || short(r.label, 13))}</text>`;
+    g += `<path d="M${LW},${y}H${LW + w - rr}Q${LW + w},${y} ${LW + w},${y + rr}V${y + barH - rr}Q${LW + w},${y + barH} ${LW + w - rr},${y + barH}H${LW}Z" fill="${r.color}"/>`;
+    g += `<text class="val" x="${LW + w + 6}" y="${cy + 4}">${r.n}</text>`;
+    g += `<rect class="hit" tabindex="0" x="0" y="${cy - rowH / 2}" width="${width}" height="${rowH}" data-tip="${esc(r.tip)}"/>`;
+  });
+  return `<svg viewBox="0 0 ${width} ${H}" width="${width}" height="${H}" role="img" aria-label="${esc(aria)}">${g}</svg>${srTable(caption, head, rows.map((r) => [r.label, r.n]))}`;
+}
+
+export function shopCountryBars(shops, width, maxRows = 7) {
+  const m = new Map();
+  for (const s of shops) { const c = s.country || 'Unknown'; m.set(c, (m.get(c) || 0) + 1); }
+  const rows = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, maxRows)
+    .map(([c, n]) => ({ label: originLabel(c), n, color: c === 'Unknown' ? UNKNOWN_COLOR : regionColor(regionOf(c)), tip: `${originLabel(c)}: ${plural(n, 'shop')}` }));
+  return rankBars(rows, width, 'Shops by country', 'Shops by country', ['Country', 'Shops']);
+}
+export function shopCountryLegend(shops) {
+  const set = new Set(shops.map((s) => (s.country ? regionOf(s.country) : null)).filter(Boolean));
+  return legend(REGION_COLORS.filter(([n]) => set.has(n)));
+}
+
+export function drinkBars(shops, width) {
+  const m = new Map();
+  for (const s of shops) { const d = drinkOf(s); m.set(d, (m.get(d) || 0) + 1); }
+  const rows = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([d, n]) => ({ label: d, n, color: theme.dot, tip: `${d}: ${plural(n, 'visit')}` }));
+  return rankBars(rows, width, 'Drinks ordered', 'Drinks ordered', ['Drink', 'Visits']);
+}
+
+export function visitsMonthly(shops, width, now = new Date()) {
+  const months = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: MONTHS[d.getMonth()], year: d.getFullYear(), n: 0 });
+  }
+  for (const s of shops) {
+    const v = s.date?.value && (s.date.precision === 'day' || s.date.precision === 'month') ? s.date.value.slice(0, 7) : null;
+    const m = months.find((x) => x.key === v); if (m) m.n++;
+  }
+  if (!months.some((m) => m.n)) return null;
+  const max = Math.max(3, ...months.map((m) => m.n)), step = max <= 6 ? 1 : max <= 12 ? 2 : 5, yMax = Math.ceil(max / step) * step;
+  const H = 170, L = 24, R = 6, T = 14, B = 24, slot = (width - L - R) / 12, bw = Math.min(24, slot * 0.68);
+  const Y = (v) => T + (H - T - B) * (1 - v / yMax);
+  let g = '';
+  for (let v = 0; v <= yMax; v += step) g += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="axis" x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  months.forEach((m, i) => {
+    const cx = L + slot * (i + 0.5), x = cx - bw / 2;
+    if (m.n) { const y = Y(m.n), r = Math.min(4, bw / 2); g += `<path d="M${x},${Y(0)}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${Y(0)}Z" fill="${theme.dot}"/><text class="val" x="${cx}" y="${y - 5}" text-anchor="middle">${m.n}</text>`; }
+    if (slot >= 26 || i % 2 === 0) g += `<text class="axis" x="${cx}" y="${H - 6}" text-anchor="middle">${m.label}</text>`;
+    g += `<rect class="hit" tabindex="0" x="${L + slot * i}" y="${T}" width="${slot}" height="${H - T - B}" data-tip="${esc(`${m.label} ${m.year}: ${plural(m.n, 'shop visit')}`)}"/>`;
+  });
+  return `<svg viewBox="0 0 ${width} ${H}" width="${width}" height="${H}" role="img" aria-label="Shop visits per month, last 12 months">${g}</svg>${srTable('Shop visits per month', ['Month', 'Visits'], months.map((m) => [`${m.label} ${m.year}`, m.n]))}`;
+}

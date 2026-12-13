@@ -346,3 +346,12 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .shopcard-name { font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; margin-bottom: 4px; }
 .shopcard .pill { flex: none; }
 .f.tight { margin-top: 14px; }
+
+/* home splash switch + shop hero list */
+.hometabs { margin: 12px 0 10px; max-width: 320px; }
+.hometabs button { min-height: 42px; font-size: 15px; }
+.toprated { display: grid; gap: 2px; margin-bottom: 4px; }
+.toprated a { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--ink); }
+.toprated .grow { min-width: 0; display: flex; flex-direction: column; }
+.toprated b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toprated i { font-style: normal; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -5,7 +5,7 @@ import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
@@ -233,9 +233,78 @@ function fitOneLine(el, min = 14) {
 }
 const fitStats = () => view.querySelectorAll('.stats2 .stat b').forEach((b) => fitOneLine(b));
 
+/** Title, links and the Bags / Shops switch shared by both splash pages. */
+function homeIntro(tab) {
+  const pick = (t) => () => { sessionStorage.setItem('homeTab', t); homeView(); };
+  return h('header', { class: 'intro' },
+    h('h1', {}, 'Mugg Coffee Atlas'),
+    h('div', { class: 'segmented hometabs', role: 'tablist', 'aria-label': 'Splash page' },
+      ['Bags', 'Shops'].map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === t.toLowerCase()), class: tab === t.toLowerCase() ? 'on' : '', onClick: tab === t.toLowerCase() ? null : pick(t.toLowerCase()) }, t))),
+    h('nav', { class: 'chips intro-links', 'aria-label': 'What you can do here' },
+      tab === 'shops'
+        ? [h('a', { class: 'btn chip', href: '#/shop-add' }, 'Add a Shop'),
+           h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'shops') }, 'Shop Map')]
+        : [h('a', { class: 'btn chip', href: '#/add' }, 'Add a Bag'),
+           h('a', { class: 'btn chip', href: '#/bags' }, 'Browse Bags'),
+           h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'beans') }, 'Bean Map')],
+      h('a', { class: 'btn chip', href: '#/settings' }, 'Back Up')));
+}
+
+async function shopsHome() {
+  const shops = (await getAllShops()).sort((a, b) => a.created - b.created);
+  const cities = new Set(shops.map((s) => `${s.city || s.name}|${s.country || ''}`).filter((k) => !k.startsWith('|')));
+  const countries = new Set(shops.map((s) => s.country).filter(Boolean));
+  const tally = (arr) => { const m = new Map(); arr.forEach((x) => m.set(x, (m.get(x) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])); };
+  const topDrink = tally(shops.map(drinkOf))[0];
+  const rated = shops.filter((s) => s.rating);
+  const best = [...rated].sort((a, b) => b.rating - a.rating || b.created - a.created).slice(0, 4);
+  const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
+  const countryEl = h('div'), drinkEl = h('div'), monthEl = h('div');
+  const raw = (html) => { const d = h('div'); d.innerHTML = html; return d; };
+  const draw = () => {
+    const w = cw();
+    countryEl.innerHTML = shopCountryBars(shops, w) || '';
+    drinkEl.innerHTML = drinkBars(shops, w) || '';
+    monthEl.innerHTML = visitsMonthly(shops, w) || '<span class="muted">Shops dated to the month or day show up here.</span>';
+  };
+  draw();
+  let lastW = cw();
+  homeResize = () => { if (location.hash === '' || location.hash === '#/') { fitStats(); if (Math.abs(cw() - lastW) > 24) { lastW = cw(); draw(); } } };
+  const card = (title, note, ...kids) => h('section', { class: 'card vcard' }, h('h3', {}, title), note ? h('p', { class: 'muted hint vnote' }, note) : null, ...kids);
+  const stat = (label, value, explain, to) => h('button', {
+    type: 'button', class: 'stat', 'data-tip': explain, 'data-open': label,
+    onClick: () => { if (to && armedTile === label) { armedTile = null; sessionStorage.setItem('mapMode', 'shops'); go(to); } else armedTile = to ? label : null; }
+  }, h('b', {}, value), h('span', {}, label));
+  const hero = h('section', { class: 'hero', 'aria-label': 'Your coffee shops' },
+    h('div', { class: 'hero-top' }, h('div', { class: 'hero-n' }, String(shops.length)), h('div', { class: 'hero-l' }, shops.length ? (shops.length === 1 ? 'shop' : 'shops') : 'Add your first shop')),
+    shops.length ? h('p', { class: 'hero-sub' }, `${cities.size} cit${cities.size === 1 ? 'y' : 'ies'} · ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'}`) : null,
+    best.length ? [h('p', { class: 'hero-cap muted' }, 'Top rated'),
+      h('div', { class: 'toprated' }, best.map((s) => h('a', { href: `#/shop/${s.id}` }, h('span', { class: 'grow' }, h('b', {}, s.name), h('i', {}, [s.city, s.country && originLabel(s.country)].filter(Boolean).join(', '))), stars(s.rating))))] : null,
+    shops.length ? null : h('a', { class: 'btile next', href: '#/shop-add', 'aria-label': 'Add your first shop', style: 'display:block;width:72px' }));
+  const stats = h('div', { class: 'stats stats2' },
+    stat('Cities', cities.size, 'Different cities where he has had coffee.', '#/map'),
+    stat('Countries', countries.size, 'Different countries your shop visits span.', '#/map'),
+    stat('Top drink', topDrink ? topDrink[0] : '–', topDrink ? `${topDrink[0]} was ordered on ${topDrink[1]} visit${topDrink[1] === 1 ? '' : 's'}.` : 'Your most ordered drink shows up here.'));
+  const latest = shops.length ? [...shops].sort((a, b) => b.created - a.created)[0] : null;
+  const latestCard = latest ? h('a', { class: 'card latest', href: `#/shop/${latest.id}` },
+    h('img', { src: urlFor(latest.photo), alt: '' }),
+    h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest shop'), h('div', { style: 'font-weight:600;font-size:17px' }, latest.name),
+      h('div', { class: 'muted', style: 'font-size:14px' }, [latest.city, latest.country && originLabel(latest.country)].filter(Boolean).join(', ')), stars(latest.rating))) : null;
+  view.replaceChildren(
+    homeIntro('shops'), hero,
+    shops.length ? [stats, latestCard,
+      card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))),
+      card('Drinks Ordered', 'What he orders most', drinkEl),
+      card('Visits per Month', 'The last 12 months', monthEl)] : null,
+    h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/shop-add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a Shop')));
+  fitStats();
+  document.fonts?.ready.then(fitStats);
+}
+
 async function homeView() {
   renderTabs('home');
   document.body.classList.add('sticky-save');
+  if (sessionStorage.getItem('homeTab') === 'shops') return shopsHome();
   const bags = (await getAllBags()).sort((a, b) => a.created - b.created);
   const single = bags.filter((b) => (b.origins || []).length === 1); // blends count as bags, not toward countries
   const countries = new Set(single.map((b) => b.origins[0]));
@@ -311,14 +380,7 @@ async function homeView() {
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest bag'), h('div', { style: 'font-weight:600;font-size:17px' }, bagTitle(latest), sampleTag(latest)),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
 
-  const intro = h('header', { class: 'intro' },
-    h('h1', {}, 'Mugg Coffee Atlas'),
-    h('nav', { class: 'chips intro-links', 'aria-label': 'What you can do here' },
-      h('a', { class: 'btn chip', href: '#/add' }, 'Add a Bag'),
-      h('a', { class: 'btn chip', href: '#/bags' }, 'Browse Bags'),
-      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'beans') }, 'Bean Map'),
-      h('a', { class: 'btn chip', href: '#/map', onClick: () => sessionStorage.setItem('mapMode', 'shops') }, 'Coffee Shops'),
-      h('a', { class: 'btn chip', href: '#/settings' }, 'Back Up')));
+  const intro = homeIntro('bags');
   view.replaceChildren(
     intro,
     hero,
