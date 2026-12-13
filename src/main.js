@@ -648,7 +648,7 @@ const shopTitle = (s) => s.name || 'Coffee shop';
 const shopPlace = (s) => [s.city, s.country === 'United States of America' ? 'USA' : s.country].filter(Boolean).join(', ');
 
 async function shopFormView(editId) {
-  renderTabs('map');
+  renderTabs(editId ? 'map' : 'add');
   document.body.classList.add('sticky-save');
   const existing = editId ? await getShop(editId) : null;
   if (editId && !existing) return go('#/map');
