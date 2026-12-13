@@ -13,7 +13,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
-export const originLabel = (o) => (o === 'United States (Hawaii)' ? 'Hawaii' : o === 'Democratic Republic of the Congo' ? 'DR Congo' : o);
+export const originLabel = (o) => (o === 'United States of America' ? 'USA' : o === 'United States (Hawaii)' ? 'Hawaii' : o === 'Democratic Republic of the Congo' ? 'DR Congo' : o);
 
 /** A bag's date: the one entered, otherwise its roast date when the bag has one. */
 export const bagDate = (b) => (b.date?.value ? b.date : /^\d{4}-\d{2}-\d{2}$/.test(b.roastDate || '') ? { value: b.roastDate, precision: 'day' } : b.date || { value: null, precision: 'unknown' });
@@ -159,7 +159,7 @@ export const regionColor = (r) => (r === 'Blend' ? BLEND_COLOR : r === 'Unknown'
 export const regionOf = (origin) => REGIONS[origin] || 'Other';
 
 /** Where the coffee comes from: regions (blocks) split into countries. Returns { html, leaves, regions } where leaves[i] = { title, heading, bags }. */
-export function regionTreemap(bags, width, height) {
+export function regionTreemap(bags, width, height, { noun = 'bag', unknown = 'Origin unknown', unknownName = 'Unknown' } = {}) {
   if (!bags.length) return null;
   const groups = new Map();
   for (const b of bags) {
@@ -186,9 +186,9 @@ export function regionTreemap(bags, width, height) {
     g.kids.forEach((k, ki) => {
       const q = kr[ki], lx = q.x + 1, ly = q.y + 1, lw = q.w - 2, lh = q.h - 2;
       if (lw < 4 || lh < 4) return;
-      const fill = regionColor(g.name), ink = inkOn(fill), name = originLabel(k.country);
-      const title = `${name}: ${plural(k.list.length, 'bag')}${solo || head ? '' : ' · ' + g.name}`;
-      leaves.push({ title, heading: solo ? (g.name === 'Blend' ? 'Blends' : 'Origin unknown') : name, bags: k.list });
+      const fill = regionColor(g.name), ink = inkOn(fill), name = k.country === 'Unknown' ? unknownName : originLabel(k.country);
+      const title = `${name}: ${plural(k.list.length, noun)}${solo || head ? '' : ' · ' + g.name}`;
+      leaves.push({ title, heading: solo ? (g.name === 'Blend' ? 'Blends' : unknown) : name, bags: k.list });
       tbl.push([g.name, name, k.list.length]);
       let label = '';
       const a = fit(name, lw);
@@ -197,10 +197,10 @@ export function regionTreemap(bags, width, height) {
       svg += `<g class="tm" tabindex="0" role="button" data-leaf="${leaves.length - 1}" data-tip="${esc(title)}" aria-label="${esc(title)}"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="4" fill="${fill}"/>${label}</g>`;
     });
   });
-  const table = srTable('Bags by region and country', ['Region', 'Country', 'Bags'], tbl);
+  const table = srTable(`${noun === 'bag' ? 'Bags' : 'Shops'} by region and country`, ['Region', 'Country', noun === 'bag' ? 'Bags' : 'Shops'], tbl);
   const used = new Set(gl.map((g) => g.name));
   const legendItems = [...REGION_COLORS.map(([n]) => n), 'Blend', 'Unknown'].filter((n) => used.has(n)).map((n) => [n, regionColor(n)]);
-  return { html: `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Bags by coffee region and country">${svg}</svg>${table}`, leaves, legendItems };
+  return { html: `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${noun === 'bag' ? 'Bags' : 'Shops'} by coffee region and country">${svg}</svg>${table}`, leaves, legendItems };
 }
 
 /** Ranked bars: the most common flavor notes, each bar split by the coffee region of the bags that carry it. */

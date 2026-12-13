@@ -374,3 +374,5 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .advdots i { aspect-ratio: 1; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--aa) 45%, transparent); }
 .advdots i.on { background: var(--aa); border-color: var(--aa); }
 .advdots i.today { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--aa); }
+
+.hero-legend + .hero-cap { margin-top: 18px; }

@@ -224,6 +224,17 @@ function bagSheet(title, list) {
       h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, (b.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(b.rating)))));
   document.body.append(scrim, sheet);
 }
+function shopSheet(title, list) {
+  const close = () => { scrim.remove(); sheet.remove(); };
+  const scrim = h('div', { class: 'sheet-scrim', onClick: close });
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} shop${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+    h('div', { style: 'height:8px' }),
+    list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
+      s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : h('div', { class: 'noimg' }),
+      h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s) || 'Place unknown'), stars(s.rating)))));
+  document.body.append(scrim, sheet);
+}
 let armedTile = null; // a tile opens its bag on the second tap; the first tap shows the tooltip
 document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-open]')) armedTile = null; });
 
@@ -269,9 +280,32 @@ async function shopsHome() {
     type: 'button', class: 'stat', 'data-tip': explain, 'data-open': label,
     onClick: () => { if (to && armedTile === label) { armedTile = null; sessionStorage.setItem('mapMode', 'shops'); go(to); } else armedTile = to ? label : null; }
   }, h('b', {}, value), h('span', {}, label));
+  /* treemap: country (block) colored by coffee region, sized by number of shops */
+  const tmHolder = h('div', { class: 'tm-holder' }), legendEl = h('div', { class: 'hero-legend' });
+  let leaves = [];
+  const tmWidth = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 36)));
+  const asBags = shops.map((s) => ({ origins: s.country ? [canonicalCountry(s.country) || s.country] : [], shop: s }));
+  const drawTree = () => {
+    const w = tmWidth(), t = regionTreemap(asBags, w, Math.round(Math.min(340, Math.max(220, w * 0.8))), { noun: 'shop', unknown: 'Place unknown', unknownName: 'Unplaced' });
+    leaves = t ? t.leaves : [];
+    tmHolder.innerHTML = t ? t.html : '';
+    legendEl.replaceChildren(...(t ? t.legendItems : []).map(([n, c]) => h('span', {}, h('i', { style: `background:${c}` }), n === 'Unknown' ? 'Place unknown' : n)));
+  };
+  drawTree();
+  let lastTm = tmWidth();
+  const prevResize = homeResize;
+  homeResize = () => { prevResize && prevResize(); if ((location.hash === '' || location.hash === '#/') && Math.abs(tmWidth() - lastTm) > 24) { lastTm = tmWidth(); drawTree(); } };
+  const openLeaf = (el) => {
+    const g = el.closest?.('[data-leaf]'); if (!g) return;
+    const i = g.dataset.leaf;
+    if (armedTile === 'leaf' + i) { armedTile = null; shopSheet(leaves[+i].heading, leaves[+i].bags.map((b) => b.shop)); } else armedTile = 'leaf' + i;
+  };
+  tmHolder.addEventListener('click', (e) => openLeaf(e.target));
+  tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
   const hero = h('section', { class: 'hero', 'aria-label': 'Your coffee shops' },
     h('div', { class: 'hero-top' }, h('div', { class: 'hero-n' }, String(shops.length)), h('div', { class: 'hero-l' }, shops.length ? (shops.length === 1 ? 'shop' : 'shops') : 'Add your first shop')),
     shops.length ? h('p', { class: 'hero-sub' }, `${cities.size} cit${cities.size === 1 ? 'y' : 'ies'} · ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'}`) : null,
+    shops.length ? [tmHolder, legendEl] : null,
     best.length ? [h('p', { class: 'hero-cap muted' }, 'Top rated'),
       h('div', { class: 'toprated' }, best.map((s) => h('a', { href: `#/shop/${s.id}` }, h('span', { class: 'grow' }, h('b', {}, s.name), h('i', {}, [s.city, s.country && originLabel(s.country)].filter(Boolean).join(', '))), stars(s.rating))))] : null,
     shops.length ? null : h('a', { class: 'btile next', href: '#/shop-add', 'aria-label': 'Add your first shop', style: 'display:block;width:72px' }));
