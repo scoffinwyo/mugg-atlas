@@ -219,7 +219,7 @@ function bagSheet(title, list) {
     h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
     h('div', { style: 'height:8px' }),
     list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
-      h('img', { src: urlFor(b.photos?.front), alt: '' }),
+      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : h('div', { class: 'noimg' }),
       h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, (b.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(b.rating)))));
   document.body.append(scrim, sheet);
 }
@@ -280,7 +280,7 @@ async function shopsHome() {
     stat('Top drink', topDrink ? topDrink[0] : '–', topDrink ? `${topDrink[0]} was ordered on ${topDrink[1]} visit${topDrink[1] === 1 ? '' : 's'}.` : 'Your most ordered drink shows up here.'));
   const latest = shops.length ? [...shops].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/shop/${latest.id}` },
-    h('img', { src: urlFor(latest.photo), alt: '' }),
+    latest.photo ? h('img', { src: urlFor(latest.photo), alt: '' }) : null,
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest shop'), h('div', { style: 'font-weight:600;font-size:17px' }, latest.name),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.city, latest.country && originLabel(latest.country)].filter(Boolean).join(', ')), stars(latest.rating))) : null;
   view.replaceChildren(
@@ -370,7 +370,7 @@ async function homeView() {
 
   const latest = bags.length ? [...bags].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/bag/${latest.id}` },
-    h('img', { src: urlFor(latest.photos?.front), alt: '' }),
+    latest.photos?.front ? h('img', { src: urlFor(latest.photos.front), alt: '' }) : null,
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest bag'), h('div', { style: 'font-weight:600;font-size:17px' }, bagTitle(latest), sampleTag(latest)),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
 
@@ -417,7 +417,7 @@ async function bagsView() {
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     grid.replaceChildren(...list.map((b) => h('a', { class: 'bag', href: `#/bag/${b.id}` },
-      h('img', { src: urlFor(b.photos?.front), alt: '', loading: 'lazy' }),
+      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '', loading: 'lazy' }) : h('div', { class: 'noimg' }),
       h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b), sampleTag(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating))))));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, bags.length ? 'No matches.' : 'No bags yet.'));
   };
@@ -689,7 +689,7 @@ async function mapView() {
       h('div', { class: 'row space' }, h('h2', { style: `margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink);${name === 'Hawaii' ? 'font-style:italic' : ''}` }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { onClick: close, 'aria-label': 'Close', style: 'min-height:44px;min-width:44px;padding:0' }, '✕')),
       h('div', { style: 'height:8px' }),
       list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
-        h('img', { src: urlFor(b.photos?.front), alt: '' }),
+        b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : h('div', { class: 'noimg' }),
         h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(bagDate(b))].filter(Boolean).join(' · ')), stars(b.rating)))));
     document.body.append(scrim, sheet);
   }

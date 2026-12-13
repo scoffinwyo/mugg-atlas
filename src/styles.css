@@ -256,7 +256,7 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .detail-photo { width: 100%; max-height: 52vh; object-fit: cover; border-radius: var(--radius); margin-bottom: 16px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; margin: 18px 0 0; }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; }
-.sheet .noimg { width: 52px; height: 68px; border-radius: 8px; background: var(--line); }
+.noimg { width: 52px; height: 68px; border-radius: 8px; background: var(--line); }
 
 /* ---------- home charts ---------- */
 :root { --cell-empty: #2e231d; }
