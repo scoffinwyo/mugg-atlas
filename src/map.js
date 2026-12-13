@@ -15,11 +15,11 @@ const GROWING = new Set(COUNTRY_LIST.filter((x) => x.c).map((x) => neName(x.n)))
 export const VIEWS = [
   { id: 'world', title: 'The Coffee Belt', chip: 'WORLD', sub: '', extent: [-120, -45, 158, 45],
     projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
-  { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], hawaiiInset: true,
+  { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29],
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
   { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38],
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]), centerLon: 21 },
-  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 30],
+  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -14, 158, 30], hawaiiInset: true,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-112, 0]), centerLon: 112 }
 ];
 
