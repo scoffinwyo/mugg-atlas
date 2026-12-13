@@ -373,3 +373,10 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .advdots i { aspect-ratio: 1; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--aa) 45%, transparent); }
 .advdots i.on { background: var(--aa); border-color: var(--aa); }
 .advdots i.today { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--aa); }
+
+/* pin-on-map picker */
+.pickmap { height: 280px; border-radius: 14px; border: 1px solid var(--control-edge); overflow: hidden; background: var(--land); isolation: isolate; }
+.pickmap .leaflet-tile-pane { filter: brightness(.8) saturate(.75) contrast(1.05); }
+.pickmap .leaflet-control-attribution { font-size: 10px; background: rgba(26,20,17,.8); color: var(--muted); }
+.pickmap .leaflet-control-attribution a { color: var(--muted); }
+.pickpin { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0,0,0,.5); }

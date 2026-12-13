@@ -727,6 +727,7 @@ const shopTitle = (s) => s.name || 'Coffee shop';
 const shopPlace = (s) => [s.city, s.country === 'United States of America' ? 'USA' : s.country].filter(Boolean).join(', ');
 
 async function shopFormView(editId) {
+  let mapReady = false;
   renderTabs(editId ? 'map' : 'add');
   document.body.classList.add('sticky-save');
   const existing = editId ? await getShop(editId) : null;
@@ -823,8 +824,35 @@ async function shopFormView(editId) {
           h('span', { class: 'muted hint' }, OSM_CREDIT)));
       findIn.id = 'shopfind';
     }
+    if (mapReady) drawMap();
   }
   drawIdentity();
+
+  /* --- 1b. a map zoomed to the city: tap to place the pin (OpenStreetMap tiles, needs the internet) --- */
+  const holder = h('div', { class: 'pickmap', role: 'application', 'aria-label': 'Map. Tap to place the pin.' });
+  const mapNote = h('div', { class: 'muted hint' });
+  const mapBox = h('div', { class: 'f', hidden: true }, h('span', { class: 'lbl' }, 'Pin on the Map'), holder, mapNote);
+  let lmap = null, marker = null, LL = null;
+  async function drawMap() {
+    const has = d.lat != null && d.lon != null && isFinite(d.lat) && isFinite(d.lon);
+    mapBox.hidden = !has;
+    if (!has || !holder.isConnected) return;
+    const zoom = d.locSource === 'city' ? 12 : 17;
+    mapNote.textContent = d.locSource === 'pin' ? 'Pin placed. Tap elsewhere or drag it to adjust.' : d.locSource === 'osm' ? 'Tap the map to move the pin if it is off.' : 'Zoom in and tap the shop’s spot to place the pin.';
+    try {
+      if (!LL) { await import('leaflet/dist/leaflet.css'); const m = await import('leaflet'); LL = m.default || m; }
+      if (!lmap) {
+        lmap = LL.map(holder, { zoomControl: true, attributionControl: true, tap: true }).setView([d.lat, d.lon], zoom);
+        LL.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(lmap);
+        marker = LL.marker([d.lat, d.lon], { draggable: true, keyboard: false, icon: LL.divIcon({ className: 'pickpin', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(lmap);
+        const place = (ll) => { d.lat = +ll.lat.toFixed(6); d.lon = +ll.lng.toFixed(6); d.locSource = 'pin'; marker.setLatLng(ll); touch(); drawIdentity(); };
+        lmap.on('click', (e) => place(e.latlng));
+        marker.on('dragend', () => place(marker.getLatLng()));
+      } else if (d.locSource !== 'pin') { lmap.setView([d.lat, d.lon], zoom); marker.setLatLng([d.lat, d.lon]); } // a tap keeps the view where it is
+      setTimeout(() => lmap.invalidateSize(), 50);
+    } catch (e) { console.error(e); mapNote.textContent = 'The map needs the internet. The shop will still save at the city.'; }
+  }
+  mapReady = true;
 
   /* --- 2. the visit --- */
   const picker = photoSlot({ label: 'Photo', hint: 'Optional', blob: photo, onChange: (b) => { photo = b; touch(); } });
@@ -859,12 +887,14 @@ async function shopFormView(editId) {
     restored ? h('div', { class: 'note' }, 'Draft restored. ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { await delMeta('shopDraft'); sessionStorage.setItem('quietRestoreShop', '1'); await shopFormView(); sessionStorage.removeItem('quietRestoreShop'); } }, 'Start Over')) : null,
     errBox,
     identity,
-    picker,
+    mapBox,
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; touch(); })),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the Visit'), dateField(d.date, touch)),
     h('div', { class: 'f' }, orderBox),
     h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { rows: 3, value: d.notes || '', onInput: (e) => { d.notes = e.target.value; touch(); } })),
+    picker,
     h('div', { class: 'savebar' }, saveBtn));
+  drawMap();
 }
 
 async function shopDetailView(id) {
