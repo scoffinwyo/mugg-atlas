@@ -5,7 +5,7 @@ import { PROCESSES, FLAVORS_TOP, FLAVORS_MORE } from './data.js';
 import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor } from './photos.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend, originLabel, roasterTreemap } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorGrid, processLegend, originLabel, regionTreemap } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
@@ -195,8 +195,6 @@ function countryPicker(values, onChange) {
 }
 
 /* ---------- views ---------- */
-const TILE_HUES = ['#9fb48a', '#cf8a6a', '#d4b062', '#86a3b8', '#a98aa3', '#7fb0a2', '#d9c39a', '#c9908f', '#a3a35f', '#9a98c0'];
-const BLEND_TILE = '#7d8a7a', UNKNOWN_TILE = '#4f4a45';
 /** Bottom sheet listing bags, each linking to its page. */
 function bagSheet(title, list) {
   const close = () => { scrim.remove(); sheet.remove(); };
@@ -224,8 +222,6 @@ async function homeView() {
   const topFlavor = tally(bags.flatMap((b) => b.flavors || []))[0];
   const rated = bags.filter((b) => b.rating);
   const avg = rated.length ? (rated.reduce((t, b) => t + b.rating, 0) / rated.length).toFixed(1) : null;
-  const hue = new Map(byOrigin.map(([o], i) => [o, TILE_HUES[i % TILE_HUES.length]]));
-  const colorOf = (b) => ((b.origins || []).length > 1 ? BLEND_TILE : (b.origins || []).length === 1 ? hue.get(b.origins[0]) : UNKNOWN_TILE);
 
   const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
   const mix = processMix(bags);
@@ -249,14 +245,17 @@ async function homeView() {
     const step = (t) => { const k = Math.min(1, (t - t0) / 800); num.textContent = String(Math.round(bags.length * (1 - (1 - k) ** 3))); if (k < 1 && num.isConnected) requestAnimationFrame(step); };
     num.textContent = '0'; requestAnimationFrame(step);
   }
-  const colorFor = (o) => (o === 'Blend' ? BLEND_TILE : o === 'Unknown' ? UNKNOWN_TILE : hue.get(o) || UNKNOWN_TILE);
+  let legendItems = [];
+  const legendEl = h('div', { class: 'hero-legend' });
   const tmHolder = h('div', { class: 'tm-holder' });
   let leaves = [];
   const tmWidth = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 36)));
   const drawTree = () => {
-    const w = tmWidth(), t = roasterTreemap(bags, w, Math.round(Math.min(360, Math.max(250, w * 0.95))), colorFor);
+    const w = tmWidth(), t = regionTreemap(bags, w, Math.round(Math.min(340, Math.max(240, w * 0.85))));
+    legendItems = t ? t.legendItems : [];
     leaves = t ? t.leaves : [];
     tmHolder.innerHTML = t ? t.html : '';
+    legendEl.replaceChildren(...legendItems.map(([n, c]) => h('span', {}, h('i', { style: `background:${c}` }), n)));
   };
   drawTree();
   let lastTm = tmWidth();
@@ -269,16 +268,11 @@ async function homeView() {
   };
   tmHolder.addEventListener('click', (e) => openLeaf(e.target));
   tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
-  const legendItems = byOrigin.slice(0, 5).map(([o]) => h('span', {}, h('i', { style: `background:${hue.get(o)}` }), originLabel(o)));
-  if (byOrigin.length > 5) legendItems.push(h('span', { class: 'muted' }, `+ ${byOrigin.length - 5} more`));
-  if (bags.some((b) => (b.origins || []).length > 1)) legendItems.push(h('span', {}, h('i', { style: `background:${BLEND_TILE}` }), 'Blend'));
-  if (bags.some((b) => !(b.origins || []).length)) legendItems.push(h('span', {}, h('i', { style: `background:${UNKNOWN_TILE}` }), 'Unknown'));
-
   const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
     num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag'),
     bags.length ? h('p', { class: 'hero-sub' }, `${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} · ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
-    bags.length ? [h('p', { class: 'hero-cap muted' }, 'Block size is bags from each roaster. Color is origin.'), tmHolder] : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
-    legendItems.length ? h('div', { class: 'hero-legend' }, legendItems) : null);
+    bags.length ? [h('p', { class: 'hero-cap muted' }, 'Block size is the number of bags. Color is the coffee region.'), tmHolder] : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
+    bags.length ? legendEl : null);
 
   /* 2 x 2 stat tiles: the first tap explains, a second tap opens where it leads */
   const stat = (label, value, explain, to) => h('button', {

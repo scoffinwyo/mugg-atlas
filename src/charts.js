@@ -7,6 +7,7 @@ export const theme = {
   ramp: ['#7a4a2a', '#a8693a', '#c0894a', '#e0c394'],
   dot: '#cb9d69'
 };
+import REGIONS from './geo/regions.json';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -186,19 +187,25 @@ const CH = 6.3; // average width of one 11px character
 // A label is cut only if at least 5 characters survive; a stub like "Bu…" is worse than none (the tooltip and legend still name it).
 const fit = (text, w) => { const max = Math.floor((w - 10) / CH); if (text.length <= max) return text; return max >= 6 ? text.slice(0, max - 1).trimEnd() + '…' : ''; };
 
-/** Who he buys from (blocks) and what (colored by origin). Returns { html, leaves } where leaves[i] = { title, bags }. */
-export function roasterTreemap(bags, width, height, colorFor) {
+export const REGION_COLORS = [['Latin America', '#7fb0a2'], ['Africa and Arabia', '#d4a35f'], ['Asia and Pacific', '#a98aa3'], ['Other', '#86a3b8']];
+export const BLEND_COLOR = '#7d8a7a', UNKNOWN_COLOR = '#4f4a45';
+const regionColor = (r) => (r === 'Blend' ? BLEND_COLOR : r === 'Unknown' ? UNKNOWN_COLOR : (REGION_COLORS.find(([n]) => n === r) || REGION_COLORS[3])[1]);
+export const regionOf = (origin) => REGIONS[origin] || 'Other';
+
+/** Where the coffee comes from: regions (blocks) split into countries. Returns { html, leaves, regions } where leaves[i] = { title, heading, bags }. */
+export function regionTreemap(bags, width, height) {
   if (!bags.length) return null;
-  const bucket = (b) => ((b.origins || []).length > 1 ? 'Blend' : (b.origins || [])[0] || 'Unknown');
   const groups = new Map();
   for (const b of bags) {
-    const r = (b.roaster || '').trim() || 'No roaster';
-    if (!groups.has(r)) groups.set(r, new Map());
-    const g = groups.get(r), k = bucket(b);
-    if (!g.has(k)) g.set(k, []);
-    g.get(k).push(b);
+    const o = b.origins || [];
+    const region = o.length > 1 ? 'Blend' : o.length === 1 ? regionOf(o[0]) : 'Unknown';
+    const country = o.length > 1 ? 'Blend' : o.length === 1 ? o[0] : 'Unknown';
+    if (!groups.has(region)) groups.set(region, new Map());
+    const g = groups.get(region);
+    if (!g.has(country)) g.set(country, []);
+    g.get(country).push(b);
   }
-  const gl = [...groups].map(([name, m]) => ({ name, kids: [...m].map(([origin, list]) => ({ origin, list })).sort((a, b) => b.list.length - a.list.length || a.origin.localeCompare(b.origin)) }))
+  const gl = [...groups].map(([name, m]) => ({ name, kids: [...m].map(([country, list]) => ({ country, list })).sort((a, b) => b.list.length - a.list.length || a.country.localeCompare(b.country)) }))
     .map((g) => ({ ...g, n: sum(g.kids.map((k) => k.list.length)) })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   const rects = squarify(gl.map((g) => g.n), 0, 0, width, height);
   const leaves = [], tbl = [];
@@ -206,31 +213,26 @@ export function roasterTreemap(bags, width, height, colorFor) {
   gl.forEach((g, gi) => {
     const r = rects[gi], x = r.x + 1, y = r.y + 1, w = r.w - 2, h = r.h - 2;
     if (w < 6 || h < 6) return;
-    const single = g.kids.length === 1;
-    const head = !single && w >= 56 && h >= 46 ? 17 : 0;
-    if (head) svg += `<text class="tm-head" x="${(x + 2).toFixed(1)}" y="${(y + 12).toFixed(1)}">${esc(fit(g.name, w))}</text>`;
+    const solo = g.name === 'Blend' || g.name === 'Unknown'; // these two are a single tile each, named on the tile
+    const head = !solo && w >= 56 && h >= 46 ? 18 : 0;
+    if (head) svg += `<text class="tm-head" x="${(x + 2).toFixed(1)}" y="${(y + 12).toFixed(1)}">${esc(fit(g.name, w))} <tspan class="tm-n">${g.n}</tspan></text>`;
     const kr = squarify(g.kids.map((k) => k.list.length), x, y + head, w, h - head);
     g.kids.forEach((k, ki) => {
       const q = kr[ki], lx = q.x + 1, ly = q.y + 1, lw = q.w - 2, lh = q.h - 2;
       if (lw < 4 || lh < 4) return;
-      const fill = colorFor(k.origin), ink = inkOn(fill);
-      const idx = leaves.length, name = originLabel(k.origin);
-      const title = `${g.name} · ${name}: ${plural(k.list.length, 'bag')}`;
-      leaves.push({ title, bags: k.list, heading: g.name === 'No roaster' ? name : `${g.name}: ${name}` });
+      const fill = regionColor(g.name), ink = inkOn(fill), name = originLabel(k.country);
+      const title = `${name}: ${plural(k.list.length, 'bag')}${solo || head ? '' : ' · ' + g.name}`;
+      leaves.push({ title, heading: solo ? (g.name === 'Blend' ? 'Blends' : 'Origin unknown') : name, bags: k.list });
       tbl.push([g.name, name, k.list.length]);
       let label = '';
-      if (single) {
-        const a = fit(g.name, lw);
-        if (a && lh >= 20) label += `<text class="tm-t" x="${(lx + 5).toFixed(1)}" y="${(ly + 14).toFixed(1)}" fill="${ink}">${esc(a)}</text>`;
-        const c = fit(name, lw);
-        if (c && lh >= 38) label += `<text class="tm-s" x="${(lx + 5).toFixed(1)}" y="${(ly + 28).toFixed(1)}" fill="${ink}">${esc(c)}</text>`;
-      } else {
-        const c = fit(name, lw);
-        if (c && lh >= 20) label += `<text class="tm-t" x="${(lx + 5).toFixed(1)}" y="${(ly + 14).toFixed(1)}" fill="${ink}">${esc(c)}</text>`;
-      }
-      svg += `<g class="tm" tabindex="0" role="button" data-leaf="${idx}" data-tip="${esc(title)}" aria-label="${esc(title)}"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="4" fill="${fill}"/>${label}</g>`;
+      const a = fit(name, lw);
+      if (a && lh >= 20) label += `<text class="tm-t" x="${(lx + 5).toFixed(1)}" y="${(ly + 14).toFixed(1)}" fill="${ink}">${esc(a)}</text>`;
+      if (a && lh >= 38) label += `<text class="tm-s" x="${(lx + 5).toFixed(1)}" y="${(ly + 28).toFixed(1)}" fill="${ink}">${k.list.length}</text>`;
+      svg += `<g class="tm" tabindex="0" role="button" data-leaf="${leaves.length - 1}" data-tip="${esc(title)}" aria-label="${esc(title)}"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="4" fill="${fill}"/>${label}</g>`;
     });
   });
-  const table = srTable('Bags by roaster and origin', ['Roaster', 'Origin', 'Bags'], tbl);
-  return { html: `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Bags by roaster, colored by origin">${svg}</svg>${table}`, leaves };
+  const table = srTable('Bags by region and country', ['Region', 'Country', 'Bags'], tbl);
+  const used = new Set(gl.map((g) => g.name));
+  const legendItems = [...REGION_COLORS.map(([n]) => n), 'Blend', 'Unknown'].filter((n) => used.has(n)).map((n) => [n, regionColor(n)]);
+  return { html: `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Bags by coffee region and country">${svg}</svg>${table}`, leaves, legendItems };
 }

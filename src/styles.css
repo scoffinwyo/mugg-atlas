@@ -314,3 +314,4 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .tm-head { fill: var(--muted); font: 600 11px -apple-system, system-ui, sans-serif; }
 .tm-t { font: 600 11px -apple-system, system-ui, sans-serif; pointer-events: none; }
 .tm-s { font: 11px -apple-system, system-ui, sans-serif; pointer-events: none; opacity: .85; }
+.tm-n { font-weight: 400; }
