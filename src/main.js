@@ -210,6 +210,14 @@ function bagSheet(title, list) {
 let armedTile = null; // a tile opens its bag on the second tap; the first tap shows the tooltip
 document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-open]')) armedTile = null; });
 
+/** Shrink a one-line value until it fits its box, so a word never wraps or loses its last letter. */
+function fitOneLine(el, min = 14) {
+  el.style.fontSize = '';
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  while (el.scrollWidth > el.clientWidth + 0.5 && size > min) { size -= 1; el.style.fontSize = size + 'px'; }
+}
+const fitStats = () => view.querySelectorAll('.stats2 .stat b').forEach((b) => fitOneLine(b));
+
 async function homeView() {
   renderTabs('home');
   document.body.classList.add('sticky-save');
@@ -220,8 +228,6 @@ async function homeView() {
   const tally = (arr) => { const m = new Map(); arr.forEach((x) => m.set(x, (m.get(x) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])); };
   const byOrigin = tally(single.map((b) => b.origins[0]));
   const topFlavor = tally(bags.flatMap((b) => b.flavors || []))[0];
-  const rated = bags.filter((b) => b.rating);
-  const avg = rated.length ? (rated.reduce((t, b) => t + b.rating, 0) / rated.length).toFixed(1) : null;
 
   const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
   const mix = processMix(bags);
@@ -234,7 +240,7 @@ async function homeView() {
   };
   draw();
   let lastW = cw();
-  homeResize = () => { if (location.hash === '' || location.hash === '#/') { if (Math.abs(cw() - lastW) > 24) { lastW = cw(); draw(); } } };
+  homeResize = () => { if (location.hash === '' || location.hash === '#/') { fitStats(); if (Math.abs(cw() - lastW) > 24) { lastW = cw(); draw(); } } };
   const card = (title, note, ...kids) => h('section', { class: 'card vcard' }, h('h3', {}, title), note ? h('p', { class: 'muted hint vnote' }, note) : null, ...kids);
   const raw = (html) => { const d = h('div'); d.innerHTML = html; return d; };
 
@@ -282,8 +288,7 @@ async function homeView() {
   const stats = h('div', { class: 'stats stats2' },
     stat('Countries', countries.size, 'Different countries your single-origin bags come from. Blends are left out.', '#/map'),
     stat('Top origin', byOrigin[0] ? originLabel(byOrigin[0][0]) : '–', byOrigin[0] ? `${originLabel(byOrigin[0][0])} is on ${byOrigin[0][1]} of your bags.` : 'Your most common origin shows up here.'),
-    stat('Top flavor', topFlavor ? topFlavor[0] : '–', topFlavor ? `${topFlavor[0]} is noted on ${topFlavor[1]} bag${topFlavor[1] === 1 ? '' : 's'}.` : 'Add tasting notes to see this.'),
-    stat('Average rating', avg ?? '–', 'Average of your rated bags. Bags with no rating are left out.'));
+    stat('Top flavor', topFlavor ? topFlavor[0] : '–', topFlavor ? `${topFlavor[0]} is noted on ${topFlavor[1]} bag${topFlavor[1] === 1 ? '' : 's'}.` : 'Add tasting notes to see this.'));
 
   const latest = bags.length ? [...bags].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/bag/${latest.id}` },
@@ -303,6 +308,8 @@ async function homeView() {
     ] : null,
     h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a bag'))
   );
+  fitStats();
+  document.fonts?.ready.then(fitStats);
 }
 
 async function bagsView() {

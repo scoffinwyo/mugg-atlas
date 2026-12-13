@@ -300,7 +300,8 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .hero-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .stats2 { grid-template-columns: 1fr 1fr; margin-top: 14px; }
 .stats2 .stat { min-height: 0; cursor: pointer; font: inherit; color: inherit; }
-.stats2 .stat b { font-size: 30px; overflow-wrap: anywhere; }
+.stats2 .stat b { font-size: 30px; white-space: nowrap; overflow: hidden; }
+.stats2 .stat:first-child { grid-column: 1 / -1; }
 .latest { display: flex; gap: 14px; align-items: center; margin-top: 14px; text-decoration: none; color: inherit; }
 .latest img { width: 64px; height: 84px; object-fit: cover; border-radius: 10px; background: var(--line); }
 .savebar .btn { display: flex; }
@@ -315,3 +316,4 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .tm-t { font: 600 11px -apple-system, system-ui, sans-serif; pointer-events: none; }
 .tm-s { font: 11px -apple-system, system-ui, sans-serif; pointer-events: none; opacity: .85; }
 .tm-n { font-weight: 400; }
+.hero-legend span, .vlegend span, .stat span { white-space: nowrap; }
