@@ -275,7 +275,7 @@ async function homeView() {
   tmHolder.addEventListener('click', (e) => openLeaf(e.target));
   tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
   const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
-    num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag'),
+    h('div', { class: 'hero-top' }, num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag')),
     bags.length ? h('p', { class: 'hero-sub' }, `${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} · ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
     bags.length ? [h('p', { class: 'hero-cap muted' }, 'Block size is the number of bags. Color is the coffee region.'), tmHolder] : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
     bags.length ? legendEl : null);
