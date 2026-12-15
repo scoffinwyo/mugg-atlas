@@ -2,8 +2,9 @@
 // Espresso and Cream theme. Ramp is caramel to cream (brighter = more) on the card surface (#261d18).
 // All colors live in `theme` so a palette can be swapped in one place.
 export const theme = {
-  process: [['Washed', '#cb9d69'], ['Natural', '#a84e3a'], ['Honey', '#7f8e55']],
-  other: '#8fa3c0',
+  // Process is told apart by lightness in one warm neutral (cream to umber), never by hue: hues belong to the coffee regions.
+  process: [['Washed', '#e0d5c4'], ['Natural', '#b0a493'], ['Honey', '#857868']],
+  other: '#4f453c',
   ramp: ['#7a4a2a', '#a8693a', '#c0894a', '#e0c394'],
   dot: '#cb9d69'
 };

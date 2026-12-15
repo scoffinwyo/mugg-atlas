@@ -7,10 +7,11 @@ import { shrinkPhoto, urlFor, photoDate, installImageRepair } from './photos.js'
 installImageRepair();
 import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf, REGION_COLORS } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { shopArt } from './shopart.js';
-import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
+import { bagArt } from './bagart.js';
+import { VIEWS, SHOP_VIEWS, LEGEND, rampFor, featureRegion, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
 // replaceChildren/append/prepend turn a null child into the text "null". Drop empty children globally.
 for (const m of ['replaceChildren', 'append', 'prepend']) {
@@ -20,6 +21,7 @@ for (const m of ['replaceChildren', 'append', 'prepend']) {
 
 const view = document.getElementById('view');
 const tabsEl = document.getElementById('tabs');
+document.addEventListener('touchstart', () => {}, { passive: true }); // lets iOS Safari show :active pressed styles
 
 /* ---------- tiny helpers ---------- */
 // Headers use initial caps; words under 4 letters stay lowercase, except the first and last word, which are always capitalised.
@@ -53,7 +55,24 @@ function toast(msg, undo) { // a message; with an undo function it also offers a
   const t = document.getElementById('toast');
   t.replaceChildren(msg, ...(undo ? [h('button', { type: 'button', class: 'toast-undo', onClick: async () => { clearTimeout(toastTimer); t.classList.remove('show', 'has-undo'); await undo(); } }, 'Undo')] : []));
   t.classList.toggle('has-undo', !!undo); t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show', 'has-undo'), undo ? 8000 : 2400);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show', 'has-undo'), undo ? 12000 : 2400);
+}
+
+/** Bottom sheets act as modal dialogs: focus moves in, Escape closes, the page behind is inert, and focus returns to what opened it. */
+function openSheet(scrim, sheet, close) {
+  sheet.opener = document.activeElement;
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.tabIndex = -1;
+  sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  view.inert = true; tabsEl.inert = true;
+  document.body.append(scrim, sheet);
+  sheet.focus({ preventScroll: true });
+}
+function closeSheet(scrim, sheet) {
+  if (!sheet.isConnected) return;
+  scrim.remove(); sheet.remove();
+  if (!document.querySelector('.sheet')) { view.inert = false; tabsEl.inert = false; }
+  if (sheet.opener?.isConnected) sheet.opener.focus({ preventScroll: true });
 }
 
 /** Step-by-step Undo for a form: remembers the state after each change; Undo goes back one step. */
@@ -80,6 +99,30 @@ function fmtDate(d) {
 }
 const bagTitle = (b) => b.name || b.roaster || 'Untitled bag';
 const sampleTag = (b) => (b.sample ? h('span', { class: 'tag-sample' }, 'sample') : null);
+/** On a list card the sample tag sits on the picture's corner, so it never squeezes the title. */
+const cornerTag = (b) => (b.sample ? h('span', { class: 'tag-sample corner' }, 'sample') : null);
+/** The year-months (YYYY-MM) of the last 12 months that these dates fall in; dates known only to the year are skipped. */
+function recentMonths(dates, now = new Date()) {
+  const lo = new Date(now.getFullYear(), now.getMonth() - 11, 1), out = new Set();
+  for (const d of dates) {
+    if (!d?.value || !['day', 'month'].includes(d.precision)) continue;
+    const [y, m] = d.value.split('-').map(Number), at = new Date(y, m - 1, 1);
+    if (at >= lo && at <= now) out.add(d.value.slice(0, 7));
+  }
+  return out;
+}
+/** A Home chart appears once it has something to say; until then one quiet line says more are coming. */
+/** The Bags and Shops pages share one header: title and add button, a count line, then search and sort. */
+function listHeader({ title, add, addLabel, count, search, sorts, onSearch, onSort }) {
+  return [
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, title), h('a', { class: 'btn', href: add, style: 'min-height:44px' }, addLabel)),
+    count ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, count) : null,
+    h('div', { class: 'row listtools' },
+      h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search', 'aria-label': search, onInput: (e) => onSearch(e.target.value) })),
+      h('select', { 'aria-label': 'Sort', onChange: (e) => onSort(e.target.value) }, sorts.map(([v, l]) => h('option', { value: v }, l)))),
+    h('div', { style: 'height:14px' })];
+}
+const growNote = (hidden) => (hidden ? h('p', { class: 'muted hint grow-note' }, 'More charts appear as your collection grows.') : null);
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
@@ -93,7 +136,7 @@ const ICONS = {
 const resetMapViews = () => { sessionStorage.removeItem('mapView'); sessionStorage.removeItem('shopView'); };
 function renderTabs(active) {
   tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['shops', '#/shops', 'Shops'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
-    const a = h('a', { href, class: active === k ? 'active' : '' });
+    const a = h('a', { href, class: active === k ? 'active' : '', 'aria-current': active === k ? 'page' : null });
     if (k === 'add') a.addEventListener('click', (e) => { e.preventDefault(); addChooser(); });
     if (k === 'map') a.addEventListener('click', () => { if (location.hash === '#/map') { resetMapViews(); mapView(); } }); // tapping Map while on it goes back to the world
     a.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -104,16 +147,16 @@ function renderTabs(active) {
 
 /** The Add tab asks what is being added, so it is never ambiguous. */
 function addChooser() {
-  const close = () => { scrim.remove(); sheet.remove(); };
+  const close = () => closeSheet(scrim, sheet);
   const scrim = h('div', { class: 'sheet-scrim', onClick: close });
   const go = (href) => () => { close(); location.hash = href; };
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'What Are You Adding' },
-    h('div', { class: 'row space' }, h('h2', { style: 'margin:0;font-size:22px' }, 'What Are You Adding'), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
-    h('div', { style: 'height:12px' }),
+    h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+    h('div', { style: 'height:4px' }),
     h('button', { class: 'btn primary block', type: 'button', style: 'min-height:56px;font-size:18px', onClick: go('#/add') }, 'Add a Bag'),
     h('div', { style: 'height:10px' }),
     h('button', { class: 'btn block', type: 'button', style: 'min-height:56px;font-size:18px', onClick: go('#/shop-add') }, 'Add a Shop'));
-  document.body.append(scrim, sheet);
+  openSheet(scrim, sheet, close);
 }
 
 /* ---------- reusable widgets ---------- */
@@ -234,18 +277,18 @@ function countryPicker(values, onChange) {
 /* ---------- views ---------- */
 /** Bottom sheet listing bags, each linking to its page. */
 function bagSheet(title, list) {
-  const close = () => { scrim.remove(); sheet.remove(); };
+  const close = () => closeSheet(scrim, sheet);
   const scrim = h('div', { class: 'sheet-scrim', onClick: close });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
     h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
     h('div', { style: 'height:8px' }),
     list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
-      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : h('div', { class: 'noimg' }),
+      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b),
       h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, (b.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(b.rating)))));
-  document.body.append(scrim, sheet);
+  openSheet(scrim, sheet, close);
 }
 function shopSheet(title, list) {
-  const close = () => { scrim.remove(); sheet.remove(); };
+  const close = () => closeSheet(scrim, sheet);
   const scrim = h('div', { class: 'sheet-scrim', onClick: close });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
     h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} shop${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
@@ -253,7 +296,7 @@ function shopSheet(title, list) {
     list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
       s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : shopArt(s),
       h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s) || 'Place unknown'), stars(s.rating)))));
-  document.body.append(scrim, sheet);
+  openSheet(scrim, sheet, close);
 }
 let armedTile = null; // a tile opens its bag on the second tap; the first tap shows the tooltip
 document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-open]')) armedTile = null; });
@@ -338,20 +381,19 @@ async function shopsHome() {
     latest.photo ? h('img', { src: urlFor(latest.photo), alt: '' }) : shopArt(latest),
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest shop'), h('div', { style: 'font-weight:600;font-size:17px' }, latest.name),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.city, latest.country && originLabel(latest.country)].filter(Boolean).join(', ')), stars(latest.rating))) : null;
+  const shopCharts = [
+    countries.size >= 2 ? card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))) : null,
+    shops.filter(drinkOf).length >= 3 ? card('Drinks Ordered', 'The drinks ordered most', drinkEl) : null,
+    recentMonths(shops.map((s) => s.date)).size >= 2 ? card('Visits per Month', 'The last 12 months', monthEl) : null].filter(Boolean);
   view.replaceChildren(
     homeIntro('shops'), hero,
-    shops.length ? [stats, latestCard,
-      card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))),
-      shops.some(drinkOf) ? card('Drinks Ordered', 'The drinks ordered most', drinkEl) : null,
-      card('Visits per Month', 'The last 12 months', monthEl)] : null,
-    h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/shop-add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a Shop')));
+    shops.length ? [stats, latestCard, ...shopCharts, growNote(shopCharts.length < 3)] : null);
   fitStats();
   document.fonts?.ready.then(fitStats);
 }
 
 async function homeView() {
-  renderTabs('home');
-  document.body.classList.add('sticky-save');
+  renderTabs('home'); // no add bar here: the Add tab is the one way in, and the charts are never covered
   if (sessionStorage.getItem('homeTab') === 'shops') return shopsHome();
   const allBags = (await getAllBags()).sort((a, b) => a.created - b.created);
   const bags = statBags(allBags);
@@ -420,35 +462,37 @@ async function homeView() {
 
   const latest = bags.length ? [...bags].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/bag/${latest.id}` },
-    latest.photos?.front ? h('img', { src: urlFor(latest.photos.front), alt: '' }) : null,
+    latest.photos?.front ? h('img', { src: urlFor(latest.photos.front), alt: '' }) : bagArt(latest),
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest bag'), h('div', { style: 'font-weight:600;font-size:17px' }, bagTitle(latest), sampleTag(latest)),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
 
   const intro = homeIntro('bags');
   const cals = await getCals(), nowY = new Date().getFullYear();
-  const cur = cals.find((c) => isActive(c)) || cals.find((c) => c.year === nowY);
+  // Advent is seasonal: Home shows it from 20 November to the end of December (and whenever a calendar is running)
+  const today = new Date(), inSeason = today.getMonth() === 11 || (today.getMonth() === 10 && today.getDate() >= 20);
+  const cur = cals.find((c) => isActive(c)) || (inSeason ? cals.find((c) => c.year === nowY) : null);
   let adventCard = null;
   if (cur) {
     const logged = new Map(allBags.filter((b) => b.advent?.cal === cur.id).map((b) => [b.advent.day, b])), slot = todaySlot(cur);
-    adventCard = h('a', { class: 'card advstrip', href: `#/advent/${cur.id}`, style: `background:${cur.colors.bg};--aa:${cur.colors.accent}` },
-      h('div', { class: 'row space' }, h('b', { style: 'font-family:var(--serif);font-size:20px;color:' + cur.colors.accent }, cur.name), h('span', { class: 'muted' }, `${logged.size} of 24`)),
+    adventCard = h('a', { class: 'card advstrip', href: `#/advent/${cur.id}`, style: `--aa:${cur.colors.accent}` },
+      h('div', { class: 'row space' }, h('b', { style: 'font-family:var(--serif);font-size:20px' }, cur.name), h('span', { class: 'muted' }, `${logged.size} of 24`)),
       h('div', { class: 'advdots', 'aria-label': `${logged.size} of 24 days logged` }, Array.from({ length: 24 }, (_, i) => h('i', { class: (logged.has(i + 1) ? 'on' : '') + (i + 1 === slot ? ' today' : '') }))));
-  } else if (new Date().getMonth() === 11) {
-    adventCard = h('a', { class: 'card advstrip', href: '#/advent-new', style: `background:${ONYX_2026.bg};--aa:${ONYX_2026.accent}` }, h('b', { style: 'font-family:var(--serif);font-size:20px;color:' + ONYX_2026.accent }, 'Start This Year’s Advent Calendar'));
+  } else if (inSeason) {
+    adventCard = h('a', { class: 'card advstrip advstart', href: '#/advent-new' },
+      h('b', { style: 'font-family:var(--serif);font-size:20px;color:var(--clay)' }, 'Start This Year’s Advent Calendar'),
+      h('div', { class: 'muted hint' }, '24 days, one bag a day'));
   }
+  const ratedTop = tally(single.filter((b) => b.rating).map((b) => b.origins[0]))[0];
+  const bagCharts = [
+    recentMonths(bags.map(bagDate)).size >= 2 ? card('Bags per Month', 'The last 12 months, split by process', monthsEl, raw(processLegend())) : null,
+    mix && bags.filter((b) => b.process).length >= 3 ? card('Process Mix', 'How the shelf splits across every bag', raw(mix)) : null,
+    ratedTop && ratedTop[1] >= 2 ? card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl) : null,
+    topFlavor && topFlavor[1] >= 2 ? card('Top Flavor Notes', 'How many bags carry each note, colored by coffee region', gridEl) : null].filter(Boolean);
   view.replaceChildren(
     intro,
     hero,
     adventCard,
-    bags.length ? [
-      stats,
-      latestCard,
-      card('Bags per Month', 'The last 12 months, split by process', monthsEl, raw(processLegend())),
-      mix ? card('Process Mix', 'How the shelf splits across every bag', raw(mix)) : null,
-      card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl),
-      card('Top Flavor Notes', 'How many bags carry each note, colored by coffee region', gridEl)
-    ] : null,
-    h('div', { class: 'savebar' }, h('a', { class: 'btn primary', href: '#/add', style: 'width:100%;min-height:56px;font-size:18px;max-width:720px;margin:0 auto' }, '＋ Add a Bag'))
+    bags.length ? [stats, latestCard, ...bagCharts, growNote(bagCharts.length < 4)] : null
   );
   fitStats();
   document.fonts?.ready.then(fitStats);
@@ -474,18 +518,16 @@ async function shopsView() {
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     if (sort === 'place') list.sort((a, b) => (a.city ? 0 : 1) - (b.city ? 0 : 1) || shopPlace(a).localeCompare(shopPlace(b)) || shopTitle(a).localeCompare(shopTitle(b)));
     grid.replaceChildren(...list.map((s) => h('a', { class: 'bag', href: `#/shop/${s.id}` },
-      s.photo ? h('img', { src: urlFor(s.photo), alt: '', loading: 'lazy' }) : shopArt(s),
-      h('div', { class: 'meta' }, h('div', { class: 't' }, shopTitle(s), sampleTag(s)), h('div', { class: 's' }, shopPlace(s) || (s.check ? 'Needs a city' : ' ')), h('div', { class: 'badge' }, stars(s.rating))))));
+      s.photo ? h('img', { src: urlFor(s.photo), alt: '', loading: 'lazy' }) : shopArt(s), cornerTag(s),
+      h('div', { class: 'meta' }, h('div', { class: 't' }, shopTitle(s)), h('div', { class: 's' }, shopPlace(s) || (s.check ? 'Needs a city' : ' ')), h('div', { class: 'badge' }, stars(s.rating))))));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, shops.length ? 'No matches.' : 'No shops yet.'));
   };
   const cities = new Set(shops.filter((s) => s.city).map((s) => `${s.city}|${s.country || ''}`)).size, countries = new Set(shops.map((s) => s.country).filter(Boolean)).size;
-  view.replaceChildren(
-    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, 'Shops'), h('a', { class: 'btn', href: '#/shop-add', style: 'min-height:44px' }, 'Add a Shop')),
-    shops.length ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, `${shops.length} shop${shops.length === 1 ? '' : 's'} · ${cities} cit${cities === 1 ? 'y' : 'ies'} · ${countries} countr${countries === 1 ? 'y' : 'ies'}`) : null,
-    h('div', { class: 'row' },
-      h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search name, city, drink…', onInput: (e) => { q = e.target.value; draw(); } })),
-      h('select', { style: 'width:auto', 'aria-label': 'Sort', onChange: (e) => { sort = e.target.value; draw(); } }, h('option', { value: 'recent' }, 'Recently added'), h('option', { value: 'date' }, 'Visit date'), h('option', { value: 'rating' }, 'Rating'), h('option', { value: 'place' }, 'Place'))),
-    h('div', { style: 'height:14px' }), grid);
+  view.replaceChildren(...listHeader({
+    title: 'Shops', add: '#/shop-add', addLabel: 'Add a Shop', search: 'Search shops by name, city or drink',
+    count: shops.length ? `${shops.length} shop${shops.length === 1 ? '' : 's'} · ${cities} cit${cities === 1 ? 'y' : 'ies'} · ${countries} countr${countries === 1 ? 'y' : 'ies'}` : '',
+    sorts: [['recent', 'Newest'], ['date', 'Visit date'], ['rating', 'Rating'], ['place', 'Place']],
+    onSearch: (v) => { q = v; draw(); }, onSort: (v) => { sort = v; draw(); } }), grid);
   draw();
 }
 
@@ -502,16 +544,16 @@ async function bagsView() {
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     grid.replaceChildren(...list.map((b) => h('a', { class: 'bag', href: `#/bag/${b.id}` },
-      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '', loading: 'lazy' }) : h('div', { class: 'noimg' }),
-      h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b), sampleTag(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating))))));
+      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '', loading: 'lazy' }) : bagArt(b), cornerTag(b),
+      h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating))))));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, bags.length ? 'No matches.' : 'No bags yet.'));
   };
-  view.replaceChildren(
-    h('h1', {}, 'Bags'),
-    h('div', { class: 'row' },
-      h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search roaster, name, origin…', onInput: (e) => { q = e.target.value; draw(); } })),
-      h('select', { style: 'width:auto', 'aria-label': 'Sort', onChange: (e) => { sort = e.target.value; draw(); } }, h('option', { value: 'recent' }, 'Recently added'), h('option', { value: 'date' }, 'Bag date'), h('option', { value: 'rating' }, 'Rating'))),
-    h('div', { style: 'height:14px' }), grid);
+  const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean)).size, origins = new Set(bags.filter((b) => b.origins?.length === 1).map((b) => b.origins[0])).size; // single origins, as on Home
+  view.replaceChildren(...listHeader({
+    title: 'Bags', add: '#/add', addLabel: 'Add a Bag', search: 'Search bags by roaster, name, origin or note',
+    count: bags.length ? `${bags.length} bag${bags.length === 1 ? '' : 's'} · ${roasters} roaster${roasters === 1 ? '' : 's'} · ${origins} countr${origins === 1 ? 'y' : 'ies'}` : '',
+    sorts: [['recent', 'Newest'], ['date', 'Bag date'], ['rating', 'Rating']],
+    onSearch: (v) => { q = v; draw(); }, onSort: (v) => { sort = v; draw(); } }), grid);
   draw();
 }
 
@@ -688,7 +730,7 @@ async function detailView(id) {
   const row = (k, v) => (v && (!Array.isArray(v) || v.length) ? [h('dt', {}, k), h('dd', {}, v)] : []);
   view.replaceChildren(
     h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => history.length > 1 ? history.back() : go('#/bags') }, '‹ Back'), h('a', { class: 'btn', href: `#/edit/${b.id}`, style: 'min-height:44px' }, 'Edit')),
-    h('div', { class: 'detail-photos' }, [['Front of bag', b.photos?.front], ['Back of bag', b.photos?.back], ['Paper insert', b.photos?.insert], ['Paper insert, back', b.photos?.insert2]].filter(([, p]) => p).map(([alt, p]) => h('img', { src: urlFor(p), alt }))),
+    Object.values(b.photos || {}).some(Boolean) ? h('div', { class: 'detail-photos' }, [['Front of bag', b.photos?.front], ['Back of bag', b.photos?.back], ['Paper insert', b.photos?.insert], ['Paper insert, back', b.photos?.insert2]].filter(([, p]) => p).map(([alt, p]) => h('img', { src: urlFor(p), alt }))) : bagArt(b, { wide: true }),
     h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, bagTitle(b), sampleTag(b)),
     h('div', { class: 'muted' }, b.roaster && b.name ? b.roaster : ''),
     h('div', { style: 'margin:8px 0' }, stars(b.rating), b.buyAgain ? '  · would buy again' : ''),
@@ -740,7 +782,7 @@ async function mapView() {
 
   const mode = sessionStorage.getItem('mapMode') || 'beans';
   const seg = h('div', { class: 'seg', role: 'tablist' },
-    ['beans', 'shops'].map((m) => h('button', { role: 'tab', class: mode === m ? 'on' : '', onClick: () => { sessionStorage.setItem('mapMode', m); resetMapViews(); mapView(); } }, m === 'beans' ? 'Beans' : 'Shops')));
+    ['beans', 'shops'].map((m) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === m), class: mode === m ? 'on' : '', onClick: () => { sessionStorage.setItem('mapMode', m); resetMapViews(); mapView(); } }, m === 'beans' ? 'Beans' : 'Shops')));
 
   if (mode === 'shops') {
     return shopsMapView(seg);
@@ -757,12 +799,14 @@ async function mapView() {
   const legend = h('div', { class: 'lg', role: 'group', 'aria-label': 'Bags per country' });
   const rampLegend = () => [
     h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')),
-    h('div', { class: 'lg-ramp' }, LEGEND.map(([label, k]) => h('div', { class: 'lg-item' }, h('i', { class: 'lg-sw', style: `background:var(--k${k})` }), h('span', {}, label))))];
+    h('div', { class: 'lg-ramp' }, LEGEND.map(([label, k]) => h('div', { class: 'lg-item' }, h('i', { class: 'lg-sw', style: `background:${rampFor(current.region)[k - 1]}` }), h('span', {}, label))))];
   const draw = () => {
     const r = renderMap(current, features, counts, mapWidth(), mapHeight());
     holder.innerHTML = r.svg;
     if (current.id === 'world') {
-      legend.replaceChildren(h('p', { class: 'muted hint', style: 'margin:0 0 8px' }, 'Larger circles indicate more bags consumed.'));
+      const regs = REGION_COLORS.filter(([n]) => [...counts.keys()].some((c) => featureRegion(c) === n));
+      legend.replaceChildren(h('p', { class: 'muted hint', style: 'margin:0 0 6px' }, 'Larger circles indicate more bags consumed.'),
+        h('div', { class: 'vlegend', style: 'margin:0 0 8px' }, regs.map(([n, c]) => h('span', {}, h('i', { style: `background:${c}` }), n))));
     } else legend.replaceChildren(...rampLegend());
   };
   draw();
@@ -775,15 +819,15 @@ async function mapView() {
   function showCountry(name) {
     const list = byCountry.get(name) || [];
     const title = name === 'Democratic Republic of the Congo' ? 'DR Congo' : name;
-    const close = () => { scrim.remove(); sheet.remove(); };
+    const close = () => closeSheet(scrim, sheet);
     const scrim = h('div', { class: 'sheet-scrim', onClick: close });
     const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
       h('div', { class: 'row space' }, h('h2', { style: `margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink);${name === 'Hawaii' ? 'font-style:italic' : ''}` }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { onClick: close, 'aria-label': 'Close', style: 'min-height:44px;min-width:44px;padding:0' }, '✕')),
       h('div', { style: 'height:8px' }),
       list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
-        b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : h('div', { class: 'noimg' }),
+        b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b),
         h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(bagDate(b))].filter(Boolean).join(' · ')), stars(b.rating)))));
-    document.body.append(scrim, sheet);
+    openSheet(scrim, sheet, close);
   }
 
   view.replaceChildren(h('h1', {}, 'Map'), seg,
@@ -1034,7 +1078,7 @@ async function shopsMapView(seg) {
   holder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e.target); } });
 
   function showPins(list) {
-    const close = () => { scrim.remove(); sheet.remove(); };
+    const close = () => closeSheet(scrim, sheet);
     const scrim = h('div', { class: 'sheet-scrim', onClick: close });
     const first = list[0];
     const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Shops' },
@@ -1043,7 +1087,7 @@ async function shopsMapView(seg) {
       list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
         s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : shopArt(s),
         h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s), sampleTag(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s)), stars(s.rating)))));
-    document.body.append(scrim, sheet);
+    openSheet(scrim, sheet, close);
   }
 
   const cities = new Set(shops.map((s) => `${s.city}|${s.country}`)).size;
@@ -1137,7 +1181,7 @@ async function adventView(id) {
       h('b', {}, String(n)), dot || h('i', { class: 'advdot empty' }), h('span', {}, cap)));
   }
   const lineupSheet = () => {
-    const close = () => { scrim.remove(); sheet.remove(); };
+    const close = () => closeSheet(scrim, sheet);
     const ta = h('textarea', { rows: 9, 'aria-label': 'Lineup', placeholder: 'Day 1, Ethiopia, Guji, Natural' });
     const scrim = h('div', { class: 'sheet-scrim', onClick: close });
     const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Paste the Lineup' },
@@ -1149,7 +1193,7 @@ async function adventView(id) {
         cal.lineup = { ...(cal.lineup || {}), ...parsed };
         await putCals([...cals.filter((x) => x.id !== cal.id), cal]); close(); toast(`Filled in ${n} day${n === 1 ? '' : 's'}`); adventView(id);
       } }, 'Fill In the Days'));
-    document.body.append(scrim, sheet);
+    openSheet(scrim, sheet, close);
   };
   view.replaceChildren(
     h('div', { class: 'topbar' }, h('a', { class: 'back', href: '#/advent' }, '‹ All Calendars'), h('a', { class: 'btn', href: `#/advent-edit/${cal.id}`, style: 'min-height:44px' }, 'Edit')),

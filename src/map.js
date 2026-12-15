@@ -14,19 +14,27 @@ const GROWING = new Set(COUNTRY_LIST.filter((x) => x.c).map((x) => neName(x.n)))
 
 // The world, then a zoom for each growing region. Same map and projection, just closer.
 export const VIEWS = [
-  { id: 'world', title: 'The Coffee Belt', chip: 'WORLD', sub: '', extent: [-120, -45, 158, 45],
+  { id: 'world', title: 'The Coffee Belt', chip: 'World', sub: '', extent: [-120, -45, 158, 45],
     projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
-  { id: 'americas', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], aspect: 0.9,
+  { id: 'americas', region: 'Latin America', title: 'Latin America', chip: 'Latin America', sub: 'Mexico · Central America · South America · Caribbean', extent: [-108, -34, -34, 29], aspect: 0.9,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]), centerLon: -76 },
-  { id: 'africa', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38], aspect: 0.9,
+  { id: 'africa', region: 'Africa and Arabia', title: 'Africa and Arabia', chip: 'Africa', sub: 'East Africa · Central Africa · West Africa · Yemen', extent: [-20, -36, 60, 38], aspect: 0.9,
     projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]), centerLon: 21 },
-  { id: 'asia', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -34, 158, 28], aspect: 0.9, hawaiiInset: true,
+  { id: 'asia', region: 'Asia and Pacific', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -34, 158, 28], aspect: 0.9, hawaiiInset: true,
     projLabel: 'Mercator', make: () => geoMercator().rotate([-112, 0]), centerLon: 112 }
 ];
 
 // Sequential classes, ColorBrewer logic: light = few bags, dark = many. Colours live in CSS (.k0..k4).
 export const classFor = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4);
 export const LEGEND = [['1', 1], ['2 to 3', 2], ['4 to 6', 3], ['7 or more', 4]];
+
+// Every map uses the region colors from the Home charts. A country is shaded in its own region's color:
+// few bags = the color sunk into the land, most bags = the full region color, exactly as on the Home treemap.
+const LAND = '#2e2620';
+const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('');
+export const rampFor = (region) => [0.58, 0.72, 0.86, 1].map((t) => mixHex(regionColor(region), LAND, t));
+/** The coffee region of a map shape (Natural Earth name). Hawaii is its own shape and grows Pacific coffee. */
+export const featureRegion = (name) => regionOf(name === 'Hawaii' ? 'United States (Hawaii)' : canonicalCountry(name) || name);
 
 const HI = { w: -161, e: -154, s: 18, n: 23 };
 /** Drops Antarctica and splits Hawaii out of the US polygon so Hawaii bags never shade the mainland. */
@@ -120,9 +128,10 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     if (!d) continue;
     const k = classFor(n);
     const grow = !n && GROWING.has(name);
-        const el = `<path d="${d}" class="land k${k}${grow ? ' grow' : ''}"${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
+    const fill = n ? rampFor(featureRegion(name))[k - 1] : null;
+    const el = `<path d="${d}" class="land k${k}${grow ? ' grow' : ''}"${fill ? ` style="fill:${fill}"` : ''}${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
     if (n) bagPaths += el; else paths += el;
-    if (rawN) withBags.push([f, rawN, k]);
+    if (rawN) withBags.push([f, rawN, k, fill]);
   }
 
   // ---- furniture + labels share one collision list
@@ -162,9 +171,9 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
   }
 
   const textW = (t, n) => t.length * 6.6 + String(n).length * 8 + 8;
-  const items = withBags.map(([f, n, k]) => {
+  const items = withBags.map(([f, n, k, fill]) => {
     const [x, y] = labelPoint(f, path);
-    return { f, n, k, name: shortName(f.properties.NAME_EN), x, y, area: path.area(f) };
+    return { f, n, k, fill, name: shortName(f.properties.NAME_EN), x, y, area: path.area(f) };
   }).filter((it) => isFinite(it.x) && it.x > -30 && it.x < width + 30 && it.y > -30 && it.y < height + 30).sort((a, b) => b.area - a.area);
 
   const angles = [[1, 0], [-1, 0], [1, -0.7], [1, 0.7], [-1, -0.7], [-1, 0.7], [0, -1], [0, 1]];
@@ -183,7 +192,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     const maxN = Math.max(...items.map((i) => i.n));
     bubbles = items.slice().sort((a, b) => b.n - a.n).map((it) => {
       const r = circleRadius(it.n, maxN, width), x = it.x.toFixed(1), y = it.y.toFixed(1), nm = it.f.properties.NAME_EN;
-      const fill = regionColor(regionOf(it.k || canonicalCountry(nm) || nm));
+      const fill = regionColor(featureRegion(nm));
       return `<circle class="pc" cx="${x}" cy="${y}" r="${r.toFixed(1)}" style="fill:${fill}"/>${r >= 8.5 ? `<text class="pc-n" x="${x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" style="fill:${inkOn(fill)}">${it.n}</text>` : ''}`
         + `<circle class="hit" cx="${x}" cy="${y}" r="${Math.max(r, 15).toFixed(1)}" data-country="${esc(nm)}" role="button" tabindex="0" aria-label="${esc(shortName(nm))}, ${it.n} bag${it.n > 1 ? 's' : ''}"/>`;
     }).join('');
@@ -206,7 +215,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     if (!pick) continue;
     placed.push(pick.box);
     if (pick.leader) labels += `<line class="leader" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${pick.px.toFixed(1)}" y2="${pick.py.toFixed(1)}"/><circle class="leader-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.8"/>`;
-    labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}" class="lab ${pick.leader ? 'out' : 't' + k}${NOT_COUNTRY.has(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
+    labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}"${pick.leader || !it.fill ? '' : ` style="fill:${inkOn(it.fill)}"`} class="lab ${pick.leader ? 'out' : 't' + k}${NOT_COUNTRY.has(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
   }
 
   const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${furniture}${labels}${hits}${bubbles}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET) : ''}</svg>`;
@@ -223,30 +232,37 @@ function renderHawaiiInset(features, counts, box) {
   const d = geoPath(proj)(f);
   const id = 'hi-clip';
   return `<g transform="translate(${box.x} ${box.y})"><rect class="sea inset-frame" width="${box.w}" height="${box.h}" rx="6"/>` +
-    `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
+    `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` style="fill:${rampFor(featureRegion('Hawaii'))[k - 1]}"` : ''}${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
     `<text x="8" y="14" class="lab sub inset-title">Hawaii</text>${n ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
     `${n ? `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"/>` : ''}</g>`;
 }
 
 // ---------------------------------------------------------------- shops map
-// Pins on the same Natural Earth world map. No belt styling here: the point is where the shops are.
+// Pins on the same land as the bag maps: Natural Earth for the world, a region's own projection when zoomed in. No belt styling here: the point is where the shops are.
 export const SHOP_VIEWS = [
-  { id: 'world', chip: 'WORLD', title: 'Coffee Shops Visited', extent: [-180, -58, 180, 80] },
-  { id: 'namerica', chip: 'North America', title: 'North America', extent: [-170, 5, -50, 72] },
-  { id: 'lamerica', chip: 'Latin America', title: 'Latin America', extent: [-118, -56, -34, 33] },
-  { id: 'europe', chip: 'Europe', title: 'Europe', extent: [-25, 34, 45, 72] },
-  { id: 'africa', chip: 'Africa', title: 'Africa and the Middle East', extent: [-20, -36, 65, 40] },
-  { id: 'asia', chip: 'Asia-Pacific', title: 'Asia-Pacific', extent: [60, -48, 180, 58] }
+  { id: 'world', chip: 'World', title: 'Coffee Shops Visited', extent: [-180, -58, 180, 80],
+    projLabel: 'Natural Earth projection', make: () => geoNaturalEarth1() },
+  // each region gets the projection its bag map uses: Lambert equal-area centred on the region, Mercator for the Asia-Pacific
+  { id: 'namerica', chip: 'North America', title: 'North America', extent: [-168, 8, -52, 72], aspect: 0.9,
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([100, -45]) },
+  { id: 'lamerica', chip: 'Latin America', title: 'Latin America', extent: [-118, -56, -34, 33], aspect: 0.9,
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([76, 0]) },
+  { id: 'europe', chip: 'Europe', title: 'Europe', extent: [-25, 34, 45, 71], aspect: 0.9,
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-10, -52]) },
+  { id: 'africa', chip: 'Africa', title: 'Africa and the Middle East', extent: [-20, -36, 62, 40], aspect: 0.9,
+    projLabel: 'Lambert azimuthal equal-area', make: () => geoAzimuthalEqualArea().rotate([-21, 0]) },
+  { id: 'asia', chip: 'Asia-Pacific', title: 'Asia-Pacific', extent: [62, -48, 180, 56], aspect: 0.9,
+    projLabel: 'Mercator', make: () => geoMercator().rotate([-112, 0]) }
 ];
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 
 /** shops need { lat, lon }. Returns { svg, clusters: [{ shops: [...] }] }; each pin carries data-pin = cluster index. */
 export function renderShopsMap(view, features, shops, width = 360, maxHeight = 600) {
   const pts = extentPoints(view.extent);
-  const aspect = (() => { const b = geoPath(geoNaturalEarth1().fitWidth(1000, pts)).bounds(pts); return (b[1][1] - b[0][1]) / (b[1][0] - b[0][0]); })();
-  const height = Math.round(Math.min(Math.max(width * aspect, 140), width * 1.15, maxHeight));
+  const aspect = (() => { const b = geoPath(view.make().fitWidth(1000, pts)).bounds(pts); return (b[1][1] - b[0][1]) / (b[1][0] - b[0][0]); })();
+  const height = Math.round(Math.min(Math.max(width * (view.aspect ?? aspect), 140), width * 1.15, maxHeight));
   const pad = 6;
-  const proj = geoNaturalEarth1().fitExtent([[pad, pad], [width - pad, height - pad]], pts).clipExtent([[0, 0], [width, height]]);
+  const proj = view.make().fitExtent([[pad, pad], [width - pad, height - pad]], pts).clipExtent([[0, 0], [width, height]]);
   const path = geoPath(proj);
 
   let land = '';
@@ -255,7 +271,7 @@ export function renderShopsMap(view, features, shops, width = 360, maxHeight = 6
   // group pins that would sit on top of each other (screen distance), so every shop stays tappable
   const R = 13;
   const placed = shops.filter((s) => isFinite(s.lat) && isFinite(s.lon)).map((s) => ({ s, p: proj([s.lon, s.lat]) }))
-    .filter((o) => o.p && o.p[0] >= 0 && o.p[0] <= width && o.p[1] >= 0 && o.p[1] <= height);
+    .filter((o) => o.p && o.p[0] >= 7 && o.p[0] <= width - 7 && o.p[1] >= 7 && o.p[1] <= height - 7); // a pin is shown whole or not at all
   const clusters = [];
   for (const o of placed) {
     const c = clusters.find((q) => Math.hypot(q.x - o.p[0], q.y - o.p[1]) < R);

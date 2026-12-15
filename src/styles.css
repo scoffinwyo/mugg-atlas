@@ -388,3 +388,24 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .savebar.withundo > button { margin: 0; max-width: none; }
 .savebar.withundo .undo { flex: none; min-width: 88px; min-height: 56px; background: transparent; border: 1px solid var(--control-edge); color: var(--ink); }
 .savebar.withundo > .primary, .savebar.withundo > button:last-child { flex: 1; }
+
+/* tap feedback: every control dims while pressed, then eases back (iOS needs a touchstart listener for :active, set in main.js) */
+button, .btn, #tabs a, a.bag, .bagrow, .latest, .toprated a, .advday, .advcard, .advstrip, .rrow, .cpick-opt { transition: opacity .15s ease-out; }
+button:active:not(:disabled), .btn:active, #tabs a:active, a.bag:active, .bagrow:active, .latest:active, .toprated a:active, .advday:active, .advcard:active, .advstrip:active, .rrow:active, .cpick-opt:active { opacity: .6; transition: none; }
+.sheet:focus { outline: none; }
+.toast-undo { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { #toast { transition: opacity .25s; transform: translate(-50%, 0); } }
+
+/* the Advent card on Home is an ordinary card: a running calendar shows its own color only in the day dots; the start card has a clay title and edge */
+.advstart { border-left: 3px solid var(--clay); }
+
+/* one "selected" look for every two-way switch: the gold pill used on Home */
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+/* list pages: search takes the room, sort stays compact */
+.listtools select { width: auto; max-width: 9.5em; }
+
+/* sample tag on a list card's picture corner */
+.bag { position: relative; }
+.tag-sample.corner { position: absolute; top: 8px; left: 8px; margin: 0; font-size: 12px; padding: 2px 8px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.grow-note { text-align: center; margin: 18px 0 4px; }
