@@ -1,13 +1,8 @@
 // Home-page charts. Pure functions: data in, SVG/HTML strings out.
-// Espresso and Cream theme. Ramp is caramel to cream (brighter = more) on the card surface (#261d18).
-// All colors live in `theme` so a palette can be swapped in one place.
-export const theme = {
-  // Process is told apart by lightness in one warm neutral (cream to umber), never by hue: hues belong to the coffee regions.
-  process: [['Washed', '#e0d5c4'], ['Natural', '#b0a493'], ['Honey', '#857868']],
-  other: '#4f453c',
-  ramp: ['#7a4a2a', '#a8693a', '#c0894a', '#e0c394'],
-  dot: '#cb9d69'
-};
+// Colors come from the Field Journal palette (theme.js) and follow the phone's light or dark setting:
+// applyScheme() swaps them in place, and the views redraw.
+import { palette } from './theme.js';
+export const theme = { process: [], other: '', dot: '' };
 import REGIONS from './geo/regions.json';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -154,8 +149,16 @@ const CH = 6.3; // average width of one 11px character
 // A label is cut only if at least 5 characters survive; a stub like "Bu…" is worse than none (the tooltip and legend still name it).
 const fit = (text, w) => { const max = Math.floor((w - 10) / CH); if (text.length <= max) return text; return max >= 6 ? text.slice(0, max - 1).trimEnd() + '…' : ''; };
 
-export const REGION_COLORS = [['Latin America', '#72b3a0'], ['Africa and Arabia', '#d4aa5c'], ['Asia and Pacific', '#a98ac8'], ['Europe', '#7096e0'], ['North America', '#dc8b78'], ['Other', '#8f8a82']];
-export const BLEND_COLOR = '#7d8a7a', UNKNOWN_COLOR = '#4f4a45';
+export const REGION_COLORS = [];
+export let BLEND_COLOR = '', UNKNOWN_COLOR = '';
+/** Loads the light or dark palette into the shared color lists. */
+export function applyScheme() {
+  const p = palette();
+  REGION_COLORS.splice(0, REGION_COLORS.length, ...Object.entries(p.regions));
+  BLEND_COLOR = p.blend; UNKNOWN_COLOR = p.unknown;
+  theme.process = p.process; theme.other = p.other; theme.dot = p.gold;
+}
+applyScheme();
 export const regionColor = (r) => (r === 'Blend' ? BLEND_COLOR : r === 'Unknown' ? UNKNOWN_COLOR : (REGION_COLORS.find(([n]) => n === r) || REGION_COLORS[REGION_COLORS.length - 1])[1]);
 export const regionOf = (origin) => REGIONS[origin] || 'Other';
 

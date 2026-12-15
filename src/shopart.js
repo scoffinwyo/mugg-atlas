@@ -5,8 +5,11 @@ import { geoPath, geoAzimuthalEqualArea } from 'd3-geo';
 import { canonicalCountry, placeCountry } from './countries.js';
 import { regionOf, regionColor } from './charts.js';
 import cities from './geo/cities.json';
+import { palette, isDark } from './theme.js';
 
-const SEA = '#120e0c', LAND = '#2e2620', RING = '#4d4137', GOLD = '#cb9d69';
+// colors come from the light or dark palette each time a picture is drawn
+let SEA, LAND, RING, GOLD, RULE;
+const colors = () => { const p = palette(); SEA = p.plate; LAND = p.land; RING = p.ring; GOLD = p.gold; RULE = p.rule; };
 let feats = null, loading = null;
 const loadLand = () => feats ? Promise.resolve(feats)
   : (loading ||= import('./geo/countries-50m.json').then((m) => (feats = m.default.features.filter((f) => f.properties.ADM0_A3 !== 'ATA'))));
@@ -25,10 +28,11 @@ const grid = (w, h) => {
   const lines = [];
   for (let x = w / 4; x < w; x += w / 4) lines.push(`<path d="M${x} 0V${h}"/>`);
   for (let y = h / 4; y < h; y += h / 4) lines.push(`<path d="M0 ${y}H${w}"/>`);
-  return `<g fill="none" stroke="#3a2d25" stroke-width="1.5">${lines.join('')}</g><circle cx="${w / 2}" cy="${h / 2}" r="9" fill="none" stroke="${RING}" stroke-width="1.5"/>`;
+  return `<g fill="none" stroke="${RULE}" stroke-width="1.5">${lines.join('')}</g><circle cx="${w / 2}" cy="${h / 2}" r="9" fill="none" stroke="${RING}" stroke-width="1.5"/>`;
 };
 
 function draw(s, w, h, land) {
+  colors();
   const pin = hasPin(s);
   const at = pin ? { lat: +s.lat, lon: +s.lon } : countryCenter(s.country);
   if (!at || !land) return `<rect width="${w}" height="${h}" fill="${SEA}"/>` + (at ? '' : grid(w, h));
@@ -57,7 +61,7 @@ export function shopArt(s, { wide = false } = {}) {
   const el = document.createElement('div');
   el.className = 'noimg shopart' + (wide ? ' wide' : '');
   el.setAttribute('aria-hidden', 'true');
-  const key = [wide, hasPin(s) ? (+s.lat).toFixed(3) + ',' + (+s.lon).toFixed(3) : '', s.country || ''].join('|');
+  const key = [isDark(), wide, hasPin(s) ? (+s.lat).toFixed(3) + ',' + (+s.lon).toFixed(3) : '', s.country || ''].join('|');
   const put = (svg) => { el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" focusable="false">${svg}</svg>`; };
   if (cache.has(key)) { put(cache.get(key)); return el; }
   const needsLand = hasPin(s) || countryCenter(s.country);

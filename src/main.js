@@ -7,7 +7,8 @@ import { shrinkPhoto, urlFor, photoDate, installImageRepair } from './photos.js'
 installImageRepair();
 import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf, REGION_COLORS } from './charts.js';
+import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf, REGION_COLORS, regionColor, regionOf, applyScheme } from './charts.js';
+import { onSchemeChange } from './theme.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { shopArt } from './shopart.js';
 import { bagArt } from './bagart.js';
@@ -98,6 +99,21 @@ function fmtDate(d) {
   return `${MONTHS[+m - 1]} ${+day}, ${y}`;
 }
 const bagTitle = (b) => b.name || b.roaster || 'Untitled bag';
+/** Where a bag is from, smallest place first: "Haraaz, Yemen". A blend lists its countries. */
+function bagPlace(b) {
+  const o = (b.origins || []).map(originLabel);
+  if (o.length > 1) return `Blend, ${o.length === 2 ? o.join(' and ') : o.slice(0, -1).join(', ') + ' and ' + o[o.length - 1]}`;
+  if (o.length === 1) return b.region && b.region !== o[0] ? `${b.region}, ${o[0]}` : o[0];
+  return b.region || '';
+}
+/** The region dot beside a place: that region's color, the blend color, or none. */
+function regionDot(origins) {
+  const o = origins || [];
+  if (!o.length) return null;
+  return h('i', { class: 'rdot', 'aria-hidden': 'true', style: `background:${regionColor(o.length > 1 ? 'Blend' : regionOf(o[0]))}` });
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+const longDate = (d = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 const sampleTag = (b) => (b.sample ? h('span', { class: 'tag-sample' }, 'sample') : null);
 /** On a list card the sample tag sits on the picture's corner, so it never squeezes the title. */
 const cornerTag = (b) => (b.sample ? h('span', { class: 'tag-sample corner' }, 'sample') : null);
@@ -115,8 +131,8 @@ function recentMonths(dates, now = new Date()) {
 /** The Bags and Shops pages share one header: title and add button, a count line, then search and sort. */
 function listHeader({ title, add, addLabel, count, search, sorts, onSearch, onSort }) {
   return [
-    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, title), h('a', { class: 'btn', href: add, style: 'min-height:44px' }, addLabel)),
-    count ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, count) : null,
+    count ? h('span', { class: 'kicker', style: 'margin-top:6px' }, count) : null,
+    h('div', { class: 'topbar' }, h('h1', { style: 'margin:0' }, title), h('a', { class: 'btn', href: add }, `+ ${addLabel}`)),
     h('div', { class: 'row listtools' },
       h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search', 'aria-label': search, onInput: (e) => onSearch(e.target.value) })),
       h('select', { 'aria-label': 'Sort', onChange: (e) => onSort(e.target.value) }, sorts.map(([v, l]) => h('option', { value: v }, l)))),
@@ -313,6 +329,7 @@ const fitStats = () => view.querySelectorAll('.stats2 .stat b').forEach((b) => f
 function homeIntro(tab) {
   const pick = (t) => () => { sessionStorage.setItem('homeTab', t); homeView(); };
   return h('header', { class: 'intro' },
+    h('div', { class: 'kickrow kicker' }, h('span', {}, 'Vol. 1 · Coffee log'), h('span', {}, longDate())),
     h('h1', {}, 'Mugg Coffee Atlas'),
     h('div', { class: 'segmented hometabs', role: 'tablist', 'aria-label': 'Splash page' },
       ['Bags', 'Shops'].map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === t.toLowerCase()), class: tab === t.toLowerCase() ? 'on' : '', onClick: tab === t.toLowerCase() ? null : pick(t.toLowerCase()) }, t))));
@@ -367,7 +384,7 @@ async function shopsHome() {
   tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
   const hero = h('section', { class: 'hero', 'aria-label': 'Your coffee shops' },
     h('div', { class: 'hero-top' }, h('div', { class: 'hero-n' }, String(shops.length)), h('div', { class: 'hero-l' }, shops.length ? (shops.length === 1 ? 'shop' : 'shops') : 'Add your first shop')),
-    shops.length ? h('p', { class: 'hero-sub' }, `${cities.size} cit${cities.size === 1 ? 'y' : 'ies'} · ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'}`) : null,
+    shops.length ? h('p', { class: 'hero-sub' }, `in ${cities.size} cit${cities.size === 1 ? 'y' : 'ies'} and ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'}`) : null,
     shops.length ? [tmHolder, legendEl] : null,
     best.length ? [h('p', { class: 'hero-cap muted' }, 'Top rated'),
       h('div', { class: 'toprated' }, best.map((s) => h('a', { href: `#/shop/${s.id}` }, h('span', { class: 'grow' }, h('b', {}, s.name), h('i', {}, [s.city, s.country && originLabel(s.country)].filter(Boolean).join(', '))), stars(s.rating))))] : null,
@@ -379,8 +396,8 @@ async function shopsHome() {
   const latest = shops.length ? [...shops].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/shop/${latest.id}` },
     latest.photo ? h('img', { src: urlFor(latest.photo), alt: '' }) : shopArt(latest),
-    h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest shop'), h('div', { style: 'font-weight:600;font-size:17px' }, latest.name),
-      h('div', { class: 'muted', style: 'font-size:14px' }, [latest.city, latest.country && originLabel(latest.country)].filter(Boolean).join(', ')), stars(latest.rating))) : null;
+    h('div', { class: 'grow' }, h('span', { class: 'kicker' }, latest.date?.value ? `Latest visit · ${fmtDate(latest.date)}` : 'Latest visit'), h('div', { class: 'latest-name' }, latest.name),
+      h('div', { class: 'place' }, shopPlace(latest)), stars(latest.rating))) : null;
   const shopCharts = [
     countries.size >= 2 ? card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))) : null,
     shops.filter(drinkOf).length >= 3 ? card('Drinks Ordered', 'The drinks ordered most', drinkEl) : null,
@@ -446,7 +463,7 @@ async function homeView() {
   tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
   const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
     h('div', { class: 'hero-top' }, num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag')),
-    bags.length ? h('p', { class: 'hero-sub' }, `${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} · ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
+    bags.length ? h('p', { class: 'hero-sub' }, `from ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} and ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
     bags.length ? tmHolder : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
     bags.length ? legendEl : null);
 
@@ -463,8 +480,8 @@ async function homeView() {
   const latest = bags.length ? [...bags].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/bag/${latest.id}` },
     latest.photos?.front ? h('img', { src: urlFor(latest.photos.front), alt: '' }) : bagArt(latest),
-    h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest bag'), h('div', { style: 'font-weight:600;font-size:17px' }, bagTitle(latest), sampleTag(latest)),
-      h('div', { class: 'muted', style: 'font-size:14px' }, [latest.roaster, (latest.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
+    h('div', { class: 'grow' }, h('span', { class: 'kicker' }, bagDate(latest).value ? `Latest entry · ${fmtDate(bagDate(latest))}` : 'Latest entry'), h('div', { class: 'latest-name' }, bagTitle(latest), sampleTag(latest)),
+      h('div', { class: 'place' }, [latest.roaster && latest.name ? latest.roaster : '', bagPlace(latest)].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
 
   const intro = homeIntro('bags');
   const cals = await getCals(), nowY = new Date().getFullYear();
@@ -508,7 +525,7 @@ async function shopsView() {
   renderTabs('shops');
   const shops = await getAllShops();
   let q = '', sort = 'recent';
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'entries' });
   const draw = () => {
     const needle = q.toLowerCase();
     const list = shops.filter((s) => !needle || [s.name, s.city, s.country, s.address, s.order].join(' ').toLowerCase().includes(needle));
@@ -517,10 +534,15 @@ async function shopsView() {
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     if (sort === 'place') list.sort((a, b) => (a.city ? 0 : 1) - (b.city ? 0 : 1) || shopPlace(a).localeCompare(shopPlace(b)) || shopTitle(a).localeCompare(shopTitle(b)));
-    grid.replaceChildren(...list.map((s) => h('a', { class: 'bag', href: `#/shop/${s.id}` },
-      s.photo ? h('img', { src: urlFor(s.photo), alt: '', loading: 'lazy' }) : shopArt(s), cornerTag(s),
-      h('div', { class: 'meta' }, h('div', { class: 't' }, shopTitle(s)), h('div', { class: 's' }, shopPlace(s) || (s.check ? 'Needs a city' : ' ')), h('div', { class: 'badge' }, stars(s.rating))))));
-    if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, shops.length ? 'No matches.' : 'No shops yet.'));
+    grid.replaceChildren(...list.map((s) => {
+      const order = s.order === 'Other' ? s.orderOther || '' : s.order || '';
+      const where = shopPlace(s) || (s.check ? 'Needs a city' : '');
+      return h('a', { class: 'entry nonum', href: `#/shop/${s.id}` },
+        h('span', { class: 'entry-main' }, h('span', { class: 'entry-name' }, shopTitle(s), sampleTag(s)),
+          h('span', { class: 'entry-place' }, h('span', {}, [order, where].filter(Boolean).join(' · ')))),
+        stars(s.rating));
+    }));
+    if (!list.length) grid.replaceChildren(h('div', { class: 'empty' }, shops.length ? 'No matches.' : 'No shops yet.'));
   };
   const cities = new Set(shops.filter((s) => s.city).map((s) => `${s.city}|${s.country || ''}`)).size, countries = new Set(shops.map((s) => s.country).filter(Boolean)).size;
   view.replaceChildren(...listHeader({
@@ -534,8 +556,9 @@ async function shopsView() {
 async function bagsView() {
   renderTabs('bags');
   const bags = (await getAllBags());
+  const entryNo = new Map([...bags].sort((a, b) => a.created - b.created).map((b, i) => [b.id, i + 1]));
   let q = '', sort = 'recent';
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'entries' });
   const draw = () => {
     const needle = q.toLowerCase();
     let list = bags.filter((b) => !needle || [b.roaster, b.name, ...(b.origins || []), ...(b.flavors || [])].join(' ').toLowerCase().includes(needle));
@@ -543,10 +566,14 @@ async function bagsView() {
     if (sort === 'recent') list.sort((a, b) => b.created - a.created);
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-    grid.replaceChildren(...list.map((b) => h('a', { class: 'bag', href: `#/bag/${b.id}` },
-      b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '', loading: 'lazy' }) : bagArt(b), cornerTag(b),
-      h('div', { class: 'meta' }, h('div', { class: 't' }, bagTitle(b)), h('div', { class: 's' }, [b.roaster, (b.origins || []).join(', ')].filter(Boolean).join(' · ') || ' '), h('div', { class: 'badge' }, stars(b.rating))))));
-    if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, bags.length ? 'No matches.' : 'No bags yet.'));
+    grid.replaceChildren(...list.map((b) => h('a', { class: 'entry', href: `#/bag/${b.id}`, 'aria-label': [bagTitle(b), b.roaster, bagPlace(b), b.rating ? `${b.rating} of 5` : ''].filter(Boolean).join(', ') },
+      h('span', { class: 'entry-no', 'aria-hidden': 'true' }, pad2(entryNo.get(b.id))),
+      h('span', { class: 'entry-main', 'aria-hidden': 'true' },
+        b.roaster && b.name ? h('span', { class: 'entry-kick' }, b.roaster) : null,
+        h('span', { class: 'entry-name' }, bagTitle(b), sampleTag(b)),
+        bagPlace(b) ? h('span', { class: 'entry-place' }, regionDot(b.origins), h('span', {}, bagPlace(b))) : null),
+      h('span', { 'aria-hidden': 'true' }, stars(b.rating)))));
+    if (!list.length) grid.replaceChildren(h('div', { class: 'empty' }, bags.length ? 'No matches.' : 'No bags yet.'));
   };
   const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean)).size, origins = new Set(bags.filter((b) => b.origins?.length === 1).map((b) => b.origins[0])).size; // single origins, as on Home
   view.replaceChildren(...listHeader({
@@ -727,19 +754,25 @@ async function detailView(id) {
   renderTabs('bags');
   const b = await getBag(id);
   if (!b) return go('#/bags');
-  const row = (k, v) => (v && (!Array.isArray(v) || v.length) ? [h('dt', {}, k), h('dd', {}, v)] : []);
+  const all = await getAllBags();
+  const no = [...all].sort((x, y) => x.created - y.created).findIndex((x) => x.id === b.id) + 1;
+  const row = (k, v, cls) => (v && (!Array.isArray(v) || v.length) ? [h('dt', {}, k), h('dd', cls ? { class: cls } : {}, v)] : []);
+  const when = bagDate(b).value ? fmtDate(bagDate(b)) : '';
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => history.length > 1 ? history.back() : go('#/bags') }, '‹ Back'), h('a', { class: 'btn', href: `#/edit/${b.id}`, style: 'min-height:44px' }, 'Edit')),
+    h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => history.length > 1 ? history.back() : go('#/bags') }, '‹ Bags'), h('a', { class: 'linkbtn', href: `#/edit/${b.id}`, style: 'display:inline-flex;align-items:center' }, 'Edit')),
     Object.values(b.photos || {}).some(Boolean) ? h('div', { class: 'detail-photos' }, [['Front of bag', b.photos?.front], ['Back of bag', b.photos?.back], ['Paper insert', b.photos?.insert], ['Paper insert, back', b.photos?.insert2]].filter(([, p]) => p).map(([alt, p]) => h('img', { src: urlFor(p), alt }))) : bagArt(b, { wide: true }),
-    h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, bagTitle(b), sampleTag(b)),
-    h('div', { class: 'muted' }, b.roaster && b.name ? b.roaster : ''),
-    h('div', { style: 'margin:8px 0' }, stars(b.rating), b.buyAgain ? '  · would buy again' : ''),
-    b.flavors?.length ? h('div', { class: 'chips', style: 'margin:12px 0' }, b.flavors.map((f) => h('span', { class: 'chip', style: 'display:inline-flex;align-items:center' }, f))) : null,
-    b.check ? h('div', { class: 'note', style: 'margin-top:12px' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = b.check; delete b.check; await putBag(b); toast('Note cleared', async () => { b.check = old; await putBag(b); detailView(id); }); detailView(id); } }, 'Clear Note')) : null,
-    h('div', { class: 'card', style: 'margin-top:12px' }, h('dl', {},
-      row('Origin', (b.origins || []).join(', ')), row('Region', b.region), row('Process', b.process), row('On the label', b.processNote), row('Producer or farm', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
-      row('Advent', b.advent ? `Day ${b.advent.day}` : ''), row('Date', fmtDate(bagDate(b))), row('Bought at', b.boughtAt), row('Notes', b.notes))),
-    h('button', { class: 'danger block', style: 'margin-top:12px', onClick: async () => { if (confirm('Delete this bag and its photos?')) { await deleteBag(b.id); toast('Bag deleted', async () => { await putBag(b); go(`#/bag/${b.id}`); }); go('#/bags'); } } }, 'Delete Bag'));
+    h('div', { class: 'entry-head' },
+      h('span', { class: 'kicker' }, [`Entry No. ${pad2(no)}`, when, b.advent ? `Advent day ${b.advent.day}` : ''].filter(Boolean).join(' · ')),
+      h('h1', { 'data-raw': 'true' }, bagTitle(b), sampleTag(b)),
+      b.roaster && b.name ? h('span', { class: 'from' }, `from ${b.roaster}`) : null,
+      b.rating || b.buyAgain ? h('div', { class: 'verdict' }, b.rating ? stars(b.rating) : null, b.buyAgain ? h('span', {}, '✓ Would buy again') : null) : null),
+    b.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = b.check; delete b.check; await putBag(b); toast('Note cleared', async () => { b.check = old; await putBag(b); detailView(id); }); detailView(id); } }, 'Clear Note')) : null,
+    h('dl', { class: 'ledger' },
+      row('Origin', bagPlace(b) ? [regionDot(b.origins), bagPlace(b)] : ''), row('Process', b.process), row('On the label', b.processNote),
+      row('Tasting', b.flavors?.length ? b.flavors.map((f) => h('span', { class: 'stamp' }, f)) : ''),
+      row('Producer', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
+      row('Bought at', b.boughtAt), row('Notes', b.notes || 'No notes yet.', 'prose')),
+    h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this bag and its photos?')) { await deleteBag(b.id); toast('Bag deleted', async () => { await putBag(b); go(`#/bag/${b.id}`); }); go('#/bags'); } } }, 'Delete Bag'));
 }
 
 
@@ -833,7 +866,7 @@ async function mapView() {
   view.replaceChildren(h('h1', {}, 'Map'), seg,
     chips,
     h('section', { class: 'mapcard' }, h('h3', {}, current.title), current.sub ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, current.sub) : h('div', { style: 'height:8px' }), legend, holder,
-      h('div', { class: 'credit' }, `${CREDIT} · ${current.projLabel}`)),
+      null),
     bags.length ? null : h('p', { class: 'muted' }, 'No bags yet. Add some, or load sample bags in Settings, to see countries fill in.'));
 }
 
@@ -1043,18 +1076,18 @@ async function shopDetailView(id) {
   const s = await getShop(id);
   if (!s) return go('#/shops');
   const order = s.order === 'Other' ? (s.orderOther || 'Other') : s.order;
+  const row = (k, v, cls) => (v ? [h('dt', {}, k), h('dd', cls ? { class: cls } : {}, v)] : []);
   view.replaceChildren(
-    h('div', { class: 'topbar' }, h('button', { class: 'back', type: 'button', onClick: () => go('#/shops') }, '‹ Shops'), h('a', { class: 'btn', href: `#/shop-edit/${s.id}` }, 'Edit')),
+    h('div', { class: 'topbar' }, h('button', { class: 'back', type: 'button', onClick: () => go('#/shops') }, '‹ Shops'), h('a', { class: 'linkbtn', href: `#/shop-edit/${s.id}`, style: 'display:inline-flex;align-items:center' }, 'Edit')),
     s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : shopArt(s, { wide: true }),
-    h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
-    h('p', { class: 'muted', style: 'margin:0 0 10px' }, shopPlace(s)),
+    h('div', { class: 'entry-head' },
+      h('span', { class: 'kicker' }, s.date?.value ? `Visited ${fmtDate(s.date)}` : 'Visit date unknown'),
+      h('h1', { 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
+      shopPlace(s) ? h('span', { class: 'from' }, `in ${shopPlace(s)}`) : null,
+      s.rating ? h('div', { class: 'verdict' }, stars(s.rating)) : null),
     s.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), s.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = s.check; delete s.check; await putShop(s); toast('Note cleared', async () => { s.check = old; await putShop(s); shopDetailView(id); }); shopDetailView(id); } }, 'Clear Note')) : null,
-    stars(s.rating),
-    h('dl', { class: 'facts' },
-      h('dt', {}, 'Visited'), h('dd', {}, fmtDate(s.date).replace('Date unknown', 'Date unknown')),
-      order ? [h('dt', {}, 'Ordered'), h('dd', {}, order)] : null,
-      s.address ? [h('dt', {}, 'Address'), h('dd', {}, s.address)] : null,
-      s.notes ? [h('dt', {}, 'Notes'), h('dd', {}, s.notes)] : null),
+    h('dl', { class: 'ledger' },
+      row('Ordered', order), row('Address', s.address), row('Notes', s.notes || 'No notes yet.', 'prose')),
     h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this shop?')) { await deleteShop(s.id); toast('Shop deleted', async () => { await putShop(s); go(`#/shop/${s.id}`); }); go('#/shops'); } } }, 'Delete Shop'));
 }
 
@@ -1097,7 +1130,7 @@ async function shopsMapView(seg) {
     h('section', { class: 'mapcard' }, h('h3', {}, current.title),
       h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, shops.length ? `${plural(shops.length, 'shop')} · ${plural(cities, 'city').replace('citys', 'cities')} · ${plural(countries, 'country').replace('countrys', 'countries')}` : 'No shops yet.'),
       holder,
-      h('div', { class: 'credit' }, `${CREDIT} · ${current.projLabel} · ${OSM_ATTRIBUTION}`)),
+      h('div', { class: 'credit' }, OSM_ATTRIBUTION)),
     h('a', { class: 'btn primary block', href: '#/shop-add', style: 'margin-top:16px' }, 'Add a Shop'),
     shops.length ? null : h('p', { class: 'muted' }, 'Add a shop, or load sample shops in Settings, to see pins appear.'));
 }
@@ -1239,7 +1272,8 @@ async function settingsView() {
       h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const gone = bags.filter((x) => x.sample); const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`, async () => { for (const x of gone) await putBag(x); settingsView(); }); settingsView(); } }, `Remove Sample Bags${sampleCount ? ` (${sampleCount})` : ''}`),
       h('button', { class: 'block', style: 'margin-top:12px', onClick: async () => { const n = await addSampleShops(); toast(`Added ${n} sample shops`); settingsView(); } }, 'Add Sample Shops'),
       h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const gone = (await getAllShops()).filter((x) => x.sample); const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`, async () => { for (const x of gone) await putShop(x); settingsView(); }); settingsView(); } }, `Remove Sample Shops${shopSamples ? ` (${shopSamples})` : ''}`)),
-    h('p', { class: 'muted', style: 'text-align:center;margin-top:28px;font-size:13px' }, 'Mugg Coffee Atlas · version 0.1'));
+    h('h2', {}, 'About'),
+    h('div', { class: 'card' }, h('p', { class: 'about', style: 'margin:0' }, `Mugg Coffee Atlas, version 0.2. Everything stays on this phone unless you save a backup. ${CREDIT}; shop search by OpenStreetMap.`)));
 }
 
 /* ---------- router ---------- */
@@ -1268,5 +1302,6 @@ async function route() {
   } catch (e) { console.error(e); view.replaceChildren(h('div', { class: 'empty' }, 'Something went wrong: ' + e.message)); }
 }
 window.addEventListener('hashchange', route);
+onSchemeChange(() => { applyScheme(); if (!document.querySelector('.sheet') && !document.body.classList.contains('sticky-save')) route(); }); // forms keep their typing; they pick up the new colors on the next screen
 route();
 navigator.storage?.persist?.();

@@ -5,8 +5,11 @@
 import { geoPath, geoAzimuthalEqualArea, geoCentroid } from 'd3-geo';
 import { regionOf, regionColor, BLEND_COLOR } from './charts.js';
 import { neName, prepareFeatures } from './map.js';
+import { palette, isDark } from './theme.js';
 
-const SEA = '#120e0c', RING = '#4d4137';
+// colors come from the light or dark palette each time a picture is drawn
+let SEA, RING, RULE;
+const colors = () => { const p = palette(); SEA = p.plate; RING = p.ring; RULE = p.rule; };
 let feats = null, loading = null;
 const loadLand = () => feats ? Promise.resolve(feats)
   : (loading ||= import('./geo/countries-50m.json').then((m) => (feats = prepareFeatures(m.default.features))));
@@ -16,7 +19,7 @@ const grid = (w, h) => {
   const lines = [];
   for (let x = w / 4; x < w; x += w / 4) lines.push(`<path d="M${x} 0V${h}"/>`);
   for (let y = h / 4; y < h; y += h / 4) lines.push(`<path d="M0 ${y}H${w}"/>`);
-  return `<g fill="none" stroke="#3a2d25" stroke-width="1.5">${lines.join('')}</g><circle cx="${w / 2}" cy="${h / 2}" r="9" fill="none" stroke="${RING}" stroke-width="1.5"/>`;
+  return `<g fill="none" stroke="${RULE}" stroke-width="1.5">${lines.join('')}</g><circle cx="${w / 2}" cy="${h / 2}" r="9" fill="none" stroke="${RING}" stroke-width="1.5"/>`;
 };
 
 /** The country's main landmass and anything close to it, so far-off islands do not shrink the outline to a speck. */
@@ -36,6 +39,7 @@ const wash = (w, h, color, id) => `<defs><linearGradient id="${id}" x1="0" y1="1
 
 let uid = 0;
 function draw(origins, w, h, land) {
+  colors();
   if (!origins.length) return `<rect width="${w}" height="${h}" fill="${SEA}"/>` + grid(w, h);
   const blend = origins.length > 1;
   const id = `bw${++uid}`;
@@ -62,7 +66,7 @@ export function bagArt(b, { wide = false } = {}) {
   const el = document.createElement('div');
   el.className = 'noimg shopart bagart' + (wide ? ' wide' : '');
   el.setAttribute('aria-hidden', 'true');
-  const key = [wide, ...origins].join('|');
+  const key = [isDark(), wide, ...origins].join('|');
   const put = (svg) => { el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" focusable="false">${svg}</svg>`; };
   if (cache.has(key)) { put(cache.get(key)); return el; }
   put(draw(origins, w, h, null)); // the wash alone until the shapes arrive

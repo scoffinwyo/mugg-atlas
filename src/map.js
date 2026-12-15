@@ -2,6 +2,7 @@
 import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
 import { regionOf, regionColor, inkOn } from './charts.js';
+import { palette, isDark } from './theme.js';
 
 export const CREDIT = 'Made with Natural Earth';
 const TROPIC = 23.4366;
@@ -28,11 +29,15 @@ export const VIEWS = [
 export const classFor = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4);
 export const LEGEND = [['1', 1], ['2 to 3', 2], ['4 to 6', 3], ['7 or more', 4]];
 
-// Every map uses the region colors from the Home charts. A country is shaded in its own region's color:
-// few bags = the color sunk into the land, most bags = the full region color, exactly as on the Home treemap.
-const LAND = '#2e2620';
+// Every map uses the region colors from the Home charts. A country is shaded in its own region's color in four steps
+// that read apart: two sunk toward the land, the region color itself, then one past it for the most bags
+// (deeper ink on light paper, a pale tint on the dark map).
 const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('');
-export const rampFor = (region) => [0.58, 0.72, 0.86, 1].map((t) => mixHex(regionColor(region), LAND, t));
+export const rampFor = (region) => {
+  const c = regionColor(region), p = palette();
+  return isDark() ? [mixHex(c, p.land, 0.5), mixHex(c, p.land, 0.75), c, mixHex(c, '#f8f1e6', 0.55)]
+    : [mixHex(c, p.land, 0.45), mixHex(c, p.land, 0.72), c, mixHex(c, p.ink, 0.6)];
+};
 /** The coffee region of a map shape (Natural Earth name). Hawaii is its own shape and grows Pacific coffee. */
 export const featureRegion = (name) => regionOf(name === 'Hawaii' ? 'United States (Hawaii)' : canonicalCountry(name) || name);
 
@@ -285,7 +290,7 @@ export function renderShopsMap(view, features, shops, width = 360, maxHeight = 6
     const fill = regs.size === 1 && !regs.has('Unknown') ? regionColor([...regs][0]) : null, st = fill ? ` style="fill:${fill}"` : '';
     pins += n === 1
       ? `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5.5"${st}/>`
-      : `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10"${st}/><text class="pin-n" x="${c.x.toFixed(1)}" y="${(c.y + 4.5).toFixed(1)}" text-anchor="middle" style="fill:${inkOn(fill || '#cb9d69')}">${n}</text>`;
+      : `<circle class="pin" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10"${st}/><text class="pin-n" x="${c.x.toFixed(1)}" y="${(c.y + 4.5).toFixed(1)}" text-anchor="middle" style="fill:${inkOn(fill || palette().gold)}">${n}</text>`;
     hits += `<circle class="hit" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="16" data-pin="${i}" role="button" tabindex="0" aria-label="${esc(label)}"/>`;
   });
   const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${land}${pins}${hits}</svg>`;
