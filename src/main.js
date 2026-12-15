@@ -9,6 +9,7 @@ import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from '.
 import { exportBackup, importBackup } from './backup.js';
 import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf } from './charts.js';
 import { addSamples, addSampleShops } from './sample.js';
+import { shopArt } from './shopart.js';
 import { VIEWS, SHOP_VIEWS, LEGEND, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
 
 // replaceChildren/append/prepend turn a null child into the text "null". Drop empty children globally.
@@ -250,7 +251,7 @@ function shopSheet(title, list) {
     h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} shop${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
     h('div', { style: 'height:8px' }),
     list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
-      s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : h('div', { class: 'noimg' }),
+      s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : shopArt(s),
       h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s) || 'Place unknown'), stars(s.rating)))));
   document.body.append(scrim, sheet);
 }
@@ -334,7 +335,7 @@ async function shopsHome() {
     stat('Top drink', topDrink ? topDrink[0] : '–', topDrink ? `${topDrink[0]} was ordered on ${topDrink[1]} visit${topDrink[1] === 1 ? '' : 's'}.` : 'Your most ordered drink shows up here.'));
   const latest = shops.length ? [...shops].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/shop/${latest.id}` },
-    latest.photo ? h('img', { src: urlFor(latest.photo), alt: '' }) : null,
+    latest.photo ? h('img', { src: urlFor(latest.photo), alt: '' }) : shopArt(latest),
     h('div', { class: 'grow' }, h('div', { class: 'muted hint' }, 'Latest shop'), h('div', { style: 'font-weight:600;font-size:17px' }, latest.name),
       h('div', { class: 'muted', style: 'font-size:14px' }, [latest.city, latest.country && originLabel(latest.country)].filter(Boolean).join(', ')), stars(latest.rating))) : null;
   view.replaceChildren(
@@ -473,7 +474,7 @@ async function shopsView() {
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     if (sort === 'place') list.sort((a, b) => (a.city ? 0 : 1) - (b.city ? 0 : 1) || shopPlace(a).localeCompare(shopPlace(b)) || shopTitle(a).localeCompare(shopTitle(b)));
     grid.replaceChildren(...list.map((s) => h('a', { class: 'bag', href: `#/shop/${s.id}` },
-      s.photo ? h('img', { src: urlFor(s.photo), alt: '', loading: 'lazy' }) : h('div', { class: 'noimg' }),
+      s.photo ? h('img', { src: urlFor(s.photo), alt: '', loading: 'lazy' }) : shopArt(s),
       h('div', { class: 'meta' }, h('div', { class: 't' }, shopTitle(s), sampleTag(s)), h('div', { class: 's' }, shopPlace(s) || (s.check ? 'Needs a city' : ' ')), h('div', { class: 'badge' }, stars(s.rating))))));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, shops.length ? 'No matches.' : 'No shops yet.'));
   };
@@ -1000,7 +1001,7 @@ async function shopDetailView(id) {
   const order = s.order === 'Other' ? (s.orderOther || 'Other') : s.order;
   view.replaceChildren(
     h('div', { class: 'topbar' }, h('button', { class: 'back', type: 'button', onClick: () => go('#/shops') }, '‹ Shops'), h('a', { class: 'btn', href: `#/shop-edit/${s.id}` }, 'Edit')),
-    s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : null,
+    s.photo ? h('img', { class: 'detail-photo', src: urlFor(s.photo), alt: `Photo of ${shopTitle(s)}` }) : shopArt(s, { wide: true }),
     h('h1', { style: 'margin-bottom:4px', 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
     h('p', { class: 'muted', style: 'margin:0 0 10px' }, shopPlace(s)),
     s.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), s.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = s.check; delete s.check; await putShop(s); toast('Note cleared', async () => { s.check = old; await putShop(s); shopDetailView(id); }); shopDetailView(id); } }, 'Clear Note')) : null,
@@ -1040,7 +1041,7 @@ async function shopsMapView(seg) {
       h('div', { class: 'row space' }, h('h2', { style: 'margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink)', 'data-raw': 'true' }, list.length === 1 ? shopTitle(first) : `${list.length} Shops`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
       h('div', { style: 'height:8px' }),
       list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
-        s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : h('div', { class: 'noimg' }),
+        s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : shopArt(s),
         h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s), sampleTag(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s)), stars(s.rating)))));
     document.body.append(scrim, sheet);
   }

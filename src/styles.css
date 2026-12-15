@@ -260,6 +260,10 @@ body.sticky-save main { padding-bottom: calc(var(--tab-h) + var(--savebar-h) + e
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; margin: 18px 0 0; }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; }
 .noimg { width: 52px; height: 68px; border-radius: 8px; background: var(--line); }
+.shopart { overflow: hidden; background: #120e0c; flex: none; }
+.shopart svg { display: block; width: 100%; height: 100%; }
+.latest .shopart { width: 64px; height: 84px; border-radius: 10px; }
+.shopart.wide { width: 100%; height: auto; aspect-ratio: 480 / 220; max-height: 220px; border-radius: var(--radius); margin-bottom: 16px; }
 
 /* ---------- home charts ---------- */
 :root { --cell-empty: #2e231d; }
