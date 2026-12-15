@@ -858,30 +858,43 @@ async function shopFormView(editId, carry) {
   const showList = (list) => results.replaceChildren(...list.map((r) => h('button', { type: 'button', class: 'rrow', onClick: () => choose(r) },
     h('b', {}, r.name), h('span', { class: 'muted' }, [r.address || r.city, r.country === 'United States of America' ? 'USA' : r.country].filter(Boolean).join(' · ')))));
   const noMatch = (q) => ['No match. ', h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; d.name = d.name || q; drawIdentity(); } }, 'Enter It Yourself')];
-  const findIn = h('input', { type: 'search', placeholder: 'Shop name and city', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'search', 'aria-label': 'Find the shop', onInput: (e) => {
+  let shownFor = '';
+  async function runSearch(q, local) {
     clearTimeout(timer); ctl?.abort();
-    const q = e.target.value.trim();
-    results.hidden = true; status.replaceChildren();
-    if (q.length < 3) return;
-    const local = localShops(q, savedShops); // saved and known shops show at once, even offline
-    if (local.length) { showList(local); results.hidden = false; }
-    status.textContent = 'Searching…';
-    timer = setTimeout(async () => {
-      ctl = new AbortController();
-      try {
-        const net = await searchOSM(q, ctl.signal);
-        const key = (r) => `${r.name.toLowerCase()}|${(r.city || '').toLowerCase()}`;
-        const have = new Set(local.map(key));
-        const list = [...local, ...net.filter((r) => !have.has(key(r)))].slice(0, 7);
-        showList(list);
-        results.hidden = !list.length;
-        status.replaceChildren(...(list.length ? [] : noMatch(q)));
-      } catch (err) {
-        if (err.name === 'AbortError') return;
-        status.replaceChildren(...(local.length ? ['Search needs the internet. Showing saved places. '] : ['Search needs the internet. ']), h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; drawIdentity(); } }, 'Enter It Yourself'));
-      }
-    }, 900);
-  } });
+    ctl = new AbortController();
+    shownFor = q;
+    try {
+      const net = await searchOSM(q, ctl.signal);
+      const key = (r) => `${r.name.toLowerCase()}|${(r.city || '').toLowerCase()}`;
+      const have = new Set(local.map(key));
+      const list = [...local, ...net.filter((r) => !have.has(key(r)))].slice(0, 7);
+      showList(list);
+      results.hidden = !list.length;
+      status.replaceChildren(...(list.length ? [] : noMatch(q)));
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      status.replaceChildren(...(local.length ? ['Search needs the internet. Showing saved places. '] : ['Search needs the internet. ']), h('button', { type: 'button', class: 'linkbtn', onClick: () => { manual = true; drawIdentity(); } }, 'Enter It Yourself'));
+    }
+  }
+  const findIn = h('input', { type: 'search', placeholder: 'Shop name and city', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'search', 'aria-label': 'Find the shop',
+    onKeydown: (e) => { // Enter searches now instead of waiting for typing to pause
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const q = e.target.value.trim();
+      if (q.length < 3 || q === shownFor) return;
+      status.textContent = 'Searching…';
+      runSearch(q, localShops(q, savedShops));
+    },
+    onInput: (e) => {
+      clearTimeout(timer); ctl?.abort(); shownFor = '';
+      const q = e.target.value.trim();
+      results.hidden = true; status.replaceChildren();
+      if (q.length < 3) return;
+      const local = localShops(q, savedShops); // saved and known shops show at once, even offline
+      if (local.length) { showList(local); results.hidden = false; }
+      status.textContent = 'Searching…';
+      timer = setTimeout(() => runSearch(q, local), 500);
+    } });
   function choose(r) {
     Object.assign(d, { name: r.name, city: r.city, country: r.country, address: r.address, lat: r.lat, lon: r.lon, locSource: r.approx ? 'city' : 'osm' });
     touch(); drawIdentity();

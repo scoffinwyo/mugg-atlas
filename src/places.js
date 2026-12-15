@@ -4,7 +4,7 @@
 //  2. A bundled list of cities (Natural Earth populated places) for when search finds nothing or there is no signal.
 import cities from './geo/cities.json';
 import knownShops from './geo/known-shops.json';
-import { placeCountry } from './countries.js';
+import { placeCountry, canonicalCountry } from './countries.js';
 
 const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const index = cities.map(([name, country, lat, lon]) => ({ name, country: placeCountry(country), lat, lon, key: fold(name) }));
@@ -27,7 +27,7 @@ const cache = new Map();
 export const OSM_CREDIT = '© OpenStreetMap contributors, search by Photon';
 
 const gap = async (signal) => { // at most one request a second, whichever service
-  const wait = Math.max(0, lastRequest + 1100 - Date.now());
+  const wait = Math.max(0, lastRequest + 1000 - Date.now());
   if (wait) await new Promise((r) => setTimeout(r, wait));
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   lastRequest = Date.now();
@@ -50,18 +50,48 @@ const near = (a, b) => { // edit distance of at most one or two, by word length
   }
   return prev[b.length] <= max;
 };
-/** How well a result matches what was typed: each typed word counts if it appears, starts a word, or is a near miss. */
-function score(q, r) {
-  const want = norm(q).split(' ').filter(Boolean), have = norm([r.name, r.city, r.address, r.country].join(' ')).split(' ');
-  let s = 0;
-  for (const w of want) {
-    if (have.includes(w)) s += 1;
-    else if (w.length >= 3 && have.some((h) => h.startsWith(w))) s += 0.8;
-    else if (have.some((h) => near(w, h))) s += 0.6;
+// Words that say "coffee shop" but not which one. They barely count, so "Air Roastery" cannot pass for "Earth Roastery".
+const GENERIC = new Set(['coffee', 'cafe', 'caffe', 'roaster', 'roasters', 'roastery', 'roasting', 'co', 'company', 'the', 'and', 'of', 'shop', 'house', 'bar', 'espresso', 'tea']);
+// What people type for a city on the end of a shop name.
+const ABBR = { sf: 'san francisco', nyc: 'new york', la: 'los angeles', dc: 'washington', pdx: 'portland', atx: 'austin', stl: 'st louis', slc: 'salt lake city' };
+const expand = (q) => q.replace(/(\S+)$/, (w) => ABBR[w.toLowerCase().replace(/\./g, '')] || w);
+const cityByKey = new Map();
+for (const c of index) if (!cityByKey.has(norm(c.name))) cityByKey.set(norm(c.name), c); // list is biggest first
+
+/** "earth roastery kuwait" -> the shop words and the place on the end (a country or one of the bundled cities), if there is one. */
+function splitPlace(q) {
+  const words = norm(q).split(' ').filter(Boolean);
+  for (let n = Math.min(3, words.length - 1); n >= 1; n--) {
+    const tail = words.slice(-n).join(' '), country = canonicalCountry(tail), city = cityByKey.get(tail);
+    if (!country && !city) continue;
+    const name = words.slice(0, -n);
+    if (name.every((w) => GENERIC.has(w))) break; // "Cafe Colombia" is a shop name, not a place
+    return { name, place: { tail, country: country || city.country, isCountry: !!country } };
   }
-  const nameWords = norm(r.name).split(' ');
-  const nameHits = want.filter((w) => nameWords.some((n) => n === w || (w.length >= 3 && n.startsWith(w)) || near(w, n))).length;
-  return s + nameHits * 0.5 + (r.cafe ? 1 : 0);
+  return { name: words, place: null };
+}
+const wordHit = (w, words) => words.includes(w) ? 1 : w.length >= 3 && words.some((n) => n.startsWith(w)) ? 0.85 : words.some((n) => near(w, n)) ? 0.7 : 0;
+
+/** How well a result fits what was typed, or null if it does not fit.
+ *  The shop's own name has to match (misspellings, missing apostrophes and half-typed words are fine); the place on the end
+ *  only moves a result up or down. Words like "coffee" barely count. */
+function rank(q, r) {
+  const { name, place } = splitPlace(q);
+  if (!name.length) return null;
+  const nameW = norm(r.name).split(' '), placeW = norm([r.city, r.address, r.country].join(' ')).split(' ');
+  let hit = 0, total = 0, nameHits = 0, strongHits = 0, distinctive = 0, strong = 0;
+  for (const w of name) {
+    const wt = GENERIC.has(w) ? 0.3 : 1;
+    total += wt;
+    if (wt === 1) { distinctive++; if (w.length >= 3) strong++; }
+    const n = wordHit(w, nameW);
+    if (n) { hit += wt * n; if (wt === 1) { nameHits++; if (w.length >= 3) strongHits++; } } else hit += wt * wordHit(w, placeW) * 0.5; // a street or neighborhood typed after the name
+  }
+  const cover = hit / total;
+  // the name has to match on a real word: "SF" alone must not pull in "SF Minimart"
+  if (cover < 0.5 || (strong ? !strongHits : distinctive && !nameHits)) return null;
+  const inPlace = place && (norm(r.name).includes(place.tail) || (place.isCountry ? canonicalCountry(r.country) === place.country : norm([r.city, r.address].join(' ')).includes(place.tail)));
+  return { s: cover * 10 + (r.cafe ? 2 : 0) + (place ? (inPlace ? 3 : -3) : 0), inPlace };
 }
 
 const SKIP_KEYS = new Set(['highway', 'place', 'boundary', 'natural', 'waterway', 'landuse', 'railway', 'building']);
@@ -95,20 +125,35 @@ async function searchNominatim(q, signal) {
 
 /** Shop search. Typing the name does not have to be exact. Throws on network failure so the caller can say "search needs internet". */
 export async function searchOSM(query, signal) {
-  const q = query.trim().replace(/\s+/g, ' ');
+  const q = expand(query.trim().replace(/\s+/g, ' '));
   if (q.length < 3) return [];
   const key = norm(q);
   if (cache.has(key)) return cache.get(key);
-  let list = [], failed = null;
-  try { list = await searchPhoton(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; failed = e; }
-  if (!list.length) { // back-up: plain OpenStreetMap search, with the apostrophe spelled out
-    try { list = await searchNominatim(q, signal); if (!list.length && /['’]/.test(q)) list = await searchNominatim(q.replace(/['’]/g, ' '), signal); if (list.length) failed = null; } catch (e) { if (e.name === 'AbortError') throw e; /* Photon answered with no matches, so a failed back-up is just "no match" */ }
+  const keep = (list) => { // drop what does not fit, best first, one of each
+    const seen = new Set();
+    const ranked = list.map((r) => ({ r, k: rank(q, r) })).filter((x) => x.k).sort((a, b) => b.k.s - a.k.s)
+      .filter(({ r }) => { const id = norm(r.name) + '|' + r.lat.toFixed(3) + r.lon.toFixed(3); return !seen.has(id) && seen.add(id); });
+    const inPlace = ranked.filter((x) => x.k.inPlace);
+    const pool = inPlace.length ? inPlace : ranked;
+    const cafes = pool.filter((x) => x.r.cafe);
+    const shown = cafes.length ? cafes : pool;
+    return shown.slice(0, splitPlace(q).place && !inPlace.length ? 3 : 6).map(({ r }) => { const { cafe: _c, ...rest } = r; return rest; });
+  };
+  let raw = [], failed = null;
+  try { raw = await searchPhoton(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; failed = e; }
+  let out = keep(raw);
+  const words = q.split(' ');
+  if (!out.length && !failed && words.length >= 2) { // a place the map does not know ("Mission", "SF"): try the shop words alone
+    try { out = keep(await searchPhoton(words.slice(0, -1).join(' '), signal)); } catch (e) { if (e.name === 'AbortError') throw e; }
   }
-  if (failed && !list.length) throw failed;
-  const seen = new Set();
-  const out = list.map((r) => ({ ...r, s: score(q, r) })).sort((a, b) => b.s - a.s)
-    .filter((r) => r.s >= 1 && !seen.has(norm(r.name) + '|' + r.lat.toFixed(3) + r.lon.toFixed(3)) && seen.add(norm(r.name) + '|' + r.lat.toFixed(3) + r.lon.toFixed(3)))
-    .slice(0, 6).map(({ s: _s, cafe: _c, ...r }) => r);
+  if (!out.length && !raw.length) { // Photon found nothing at all: plain OpenStreetMap search as the back-up, apostrophe spelled out
+    try {
+      let list = await searchNominatim(q, signal);
+      if (!list.length && /['’]/.test(q)) list = await searchNominatim(q.replace(/['’]/g, ' '), signal);
+      out = keep(list); if (list.length) failed = null;
+    } catch (e) { if (e.name === 'AbortError') throw e; /* Photon answered with no matches, so a failed back-up is just "no match" */ }
+  }
+  if (failed && !out.length) throw failed;
   cache.set(key, out);
   return out;
 }
@@ -137,7 +182,7 @@ export function localShops(query, saved = []) {
     ...knownShops.map((s) => ({ ...s, address: '', cafe: true }))
   ].filter((r) => isFinite(r.lat) && isFinite(r.lon));
   const seen = new Set();
-  return pool.map((r) => ({ ...r, s: score(q, r) })).filter((r) => r.s >= 2).sort((a, b) => b.s - a.s)
-    .filter((r) => { const k = norm(r.name) + '|' + norm(r.city); return !seen.has(k) && seen.add(k); })
-    .slice(0, 3).map(({ s: _s, cafe: _c, ...r }) => r);
+  return pool.map((r) => ({ r, k: rank(q, r) })).filter((x) => x.k && x.k.s >= 9).sort((a, b) => b.k.s - a.k.s)
+    .filter(({ r }) => { const id = norm(r.name) + '|' + norm(r.city); return !seen.has(id) && seen.add(id); })
+    .slice(0, 3).map(({ r }) => { const { cafe: _c, ...rest } = r; return rest; });
 }
