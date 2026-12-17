@@ -1,31 +1,19 @@
 /* Field Journal: a logbook kept by hand. Newsreader (self-hosted) carries the words; IBM Plex Mono is the typewriter for labels.
    Light paper by default, night paper when the phone is in dark mode. */
-@font-face { font-family: "Newsreader"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/newsreader-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-@font-face { font-family: "Newsreader"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/newsreader-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400; font-display: swap; src: url("./fonts/newsreader-latin-ext-400-italic.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-@font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400; font-display: swap; src: url("./fonts/newsreader-latin-400-italic.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
 :root {
-  --bg: #f4eee3; --surface: #f7f2e9; --ink: #2b241e; --muted: #6b5f52; --sub: #4a4036; --line: #d6cbb9;
-  --accent: #2b241e; --control-edge: #b9ad99; --accent-ink: #f4eee3; --clay: #8a5a12; --danger: #9a3b2a; --star-off: #cbbfab;
+  --bg: #24121a; --surface: #311b24; --ink: #fbe9e1; --muted: #c29da0; --sub: #e0c3bd; --line: #472a34;
+  --accent: #bb4727; --accent-hi: #f08a63; --control-edge: #6b4652; --accent-ink: #fff7f2; --clay: #f08a63; --danger: #f08a63; --star-off: #5a3843;
   --radius: 0px; --tab-h: 64px;
-  --serif: "Newsreader", "Iowan Old Style", Charter, Georgia, serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  font-family: var(--serif);
-  color-scheme: light dark;
+  --sans: "Figtree", -apple-system, system-ui, "Helvetica Neue", sans-serif;
+  --serif: var(--sans); --mono: var(--sans);
+  font-family: var(--sans);
+  color-scheme: dark;
   /* maps and charts */
-  --sea: #f7f2e9; --land: #e3d9c7; --grow: #d3c5ad; --edge: #f7f2e9; --edge-k: #f7f2e9; --halo: rgba(247,242,233,.9);
-  --belt: rgba(43,36,30,.05); --fade: rgba(247,242,233,.6); --cell-empty: #e7dcc8; --hero: transparent; --gold: #8a5a12;
+  --sea: #2a1620; --land: #4d303b; --grow: #5f3d48; --edge: #2a1620; --edge-k: #2a1620; --halo: rgba(36,18,26,.85);
+  --belt: rgba(255,255,255,.05); --fade: rgba(36,18,26,.58); --cell-empty: #3a222c; --hero: transparent; --gold: #f08a63;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1f1a16; --surface: #26201b; --ink: #efe6d6; --muted: #a89a85; --sub: #c4b7a2; --line: #3d342c;
-    --accent: #efe6d6; --control-edge: #5a4e43; --accent-ink: #1f1a16; --clay: #d9a54a; --danger: #e07a62; --star-off: #5e5247;
-    --sea: #1a1512; --land: #3a312a; --grow: #4d4137; --edge: #1a1512; --edge-k: #1a1512; --halo: rgba(26,21,18,.85);
-    --belt: rgba(255,255,255,.05); --fade: rgba(26,21,18,.58); --cell-empty: #2e2721; --gold: #d9a54a;
-  }
-}
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("./fonts/figtree-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("./fonts/figtree-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip; }
 body { font-size: 17px; line-height: 1.4; }
@@ -508,8 +496,8 @@ label.f > span, .lbl { margin-bottom: 4px; }
 
 /* sheets */
 .sheet { background: var(--bg); border-radius: 0; border: 0; border-top: 1px solid var(--ink); box-shadow: 0 -10px 30px rgba(0,0,0,.14); }
-.sheet-scrim { background: rgba(43,36,30,.38); }
-@media (prefers-color-scheme: dark) { .sheet-scrim { background: rgba(0,0,0,.6); } }
+.sheet-scrim { background: rgba(0,0,0,.6); }
+
 .sheet h2 { font-family: var(--serif); text-transform: none; letter-spacing: 0; color: var(--ink); }
 .sheet .bagrow { border-top: 1px dashed var(--line); }
 .sheet .bagrow img, .sheet .bagrow .noimg { border-radius: 0; }
@@ -608,3 +596,60 @@ label.f > span, .lbl { margin-bottom: 4px; }
 .sheet .btn.block { font-family: var(--serif); font-size: 19px; font-weight: 600; }
 .advdot.empty { padding: 0; } /* not the "nothing here" message, which shares the .empty name */
 .btn.block { display: flex; width: 100%; }
+
+/* =====================================================================
+   Warm modern layer. One sans (Figtree) for everything: no italics, no small capitals,
+   solid rules, terracotta for what is chosen or pressable. Comes last so it settles the rest.
+   ===================================================================== */
+body { font-family: var(--sans); font-size: 17px; line-height: 1.4; }
+*, *::placeholder { font-style: normal !important; }
+h1 { font-size: 32px; font-weight: 800; letter-spacing: -.02em; }
+h2 { font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.kicker, .lbl, label.f > span, .f > .lbl, dt, .more > summary, .lg-head, .lg-item, .vlegend, .hero-legend, .legend, .credit, .stat span, .hero-cap,
+.entry-kick, .stamp, .tag-sample, #tabs a, .verdict, .entry-no, .advday b, .chip, .pill, .addback, button, .btn, .back, .linkbtn, #toast, .toast-undo, .listtools select, .segmented button {
+  letter-spacing: 0; text-transform: none;
+}
+.kicker, .lbl, label.f > span, .f > .lbl, dt, .lg-head, .stat span, .hero-cap, .credit { font-size: 14px; font-weight: 500; }
+.lg-item, .vlegend, .hero-legend, .legend { font-size: 14px; color: var(--sub); }
+.entry-kick { font-size: 14px; font-weight: 500; color: var(--muted); }
+.entry-name { font-size: 19px; font-weight: 700; }
+.entry-place, .place, .from, .hero-sub, .hint, .about, .samebtn-s, .ledger dd.prose { color: var(--sub); }
+.entry-no { font-size: 13px; }
+#tabs a { font-size: 12px; font-weight: 500; }
+#tabs a.active { color: var(--accent-hi); font-weight: 700; }
+button, .btn { font-size: 15px; font-weight: 600; border-color: var(--control-edge); }
+button.primary, .btn.primary, .sheet .btn.block { font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.back, .linkbtn { font-size: 15px; font-weight: 500; }
+.chip { font-size: 14px; }
+.chip.on, .segmented button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.segmented, .segmented button { border-color: var(--control-edge); }
+.segmented button { font-size: 14px; }
+.stars button.on, .stars-static, .verdict .stars-static { color: var(--accent-hi); }
+.tgl:checked { background: var(--accent); border-color: var(--accent); }
+input, select, textarea { border-bottom-color: var(--control-edge); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-color: var(--accent-hi); }
+.hometabs button, .seg button, .zoomchips .chip { font-size: 17px; font-weight: 500; }
+.hometabs button.on, .seg button.on, .zoomchips .chip.on { color: var(--ink); font-weight: 700; border-bottom-color: var(--accent-hi); }
+.hero-n { font-size: 72px; font-weight: 800; letter-spacing: -.04em; }
+.hero-l { font-size: 28px; font-weight: 700; }
+.stat b, .stats2 .stat b { font-size: 28px; font-weight: 700; }
+.latest-name, .shopcard-name, .vcard h3, .mapcard h3 { font-weight: 700; }
+.entry-head h1 { font-size: 36px; font-weight: 800; }
+.stamp { font-size: 14px; border-color: var(--sub); }
+.verdict { font-size: 14px; }
+.advday b { font-size: 14px; font-weight: 700; }
+.advday.today { border-color: var(--accent-hi); }
+.lab { font-family: var(--sans); font-weight: 600; }
+/* solid rules instead of dashed */
+.entry, .ledger dt, .ledger dd { border-bottom-style: solid; }
+.sheet .bagrow { border-top-style: solid; }
+.stats2 .stat + .stat { border-left-style: solid; }
+.stats2 .stat:first-child { border-bottom-style: solid; }
+.note, .chip.more, .samebtn { border-style: solid; }
+/* the latest entry is a solid terracotta panel */
+.latest { background: var(--accent); color: var(--accent-ink); border: 0; padding: 12px; }
+.latest .kicker, .latest .place, .latest .stars-static { color: var(--accent-ink); }
+.latest .latest-name { color: var(--accent-ink); }
+.latest .tag-sample { color: var(--accent-ink); }
+.hometabs button.on, .seg button.on, .segmented.hometabs button.on, .segmented.seg button.on { background: transparent; color: var(--ink); border-color: transparent; border-bottom-color: var(--accent-hi); }
+.topbar > a.btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
