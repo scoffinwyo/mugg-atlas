@@ -7,12 +7,15 @@ import { shrinkPhoto, urlFor, photoDate, installImageRepair } from './photos.js'
 installImageRepair();
 import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
 import { exportBackup, importBackup } from './backup.js';
-import { processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf, REGION_COLORS, regionColor, regionOf, applyScheme } from './charts.js';
+import { placeText, countCountries, processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf, REGION_COLORS, regionColor, regionOf, applyScheme } from './charts.js';
 import { onSchemeChange } from './theme.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { shopArt } from './shopart.js';
 import { bagArt } from './bagart.js';
-import { VIEWS, SHOP_VIEWS, LEGEND, rampFor, featureRegion, CREDIT, OSM_ATTRIBUTION, neName, renderMap, renderShopsMap, prepareFeatures } from './map.js';
+import { VIEWS, SHOP_VIEWS, BELT, BELT_STOPS, beltWidth, beltX, featureRegion, CREDIT, SPAM, ELEV, BELT_RELIEF, OSM_ATTRIBUTION, neName, renderMap, renderPlaceMap, renderShopsMap, prepareFeatures } from './map.js';
+import { PLACES, placeOf } from './placepages.js';
+import { masl, meters, altitudeText } from './altitude.js';
+import beltRelief from './geo/relief-belt.webp';
 
 // replaceChildren/append/prepend turn a null child into the text "null". Drop empty children globally.
 for (const m of ['replaceChildren', 'append', 'prepend']) {
@@ -38,7 +41,8 @@ function titleCase(str) {
 }
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
-  const isHeading = /^h[1-3]$/.test(tag) && !(props && props['data-raw']);
+  // headings, and the labels that act as small headings
+  const isHeading = (/^(h[1-3]|dt|summary)$/.test(tag) || /(^| )(lbl|kicker|hero-l|hero-cap)( |$)/.test(props?.class || '')) && !props?.['data-raw'];
   if (isHeading) kids = kids.flat().map((k) => (typeof k === 'string' ? titleCase(k) : k));
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
@@ -138,7 +142,7 @@ function listHeader({ title, add, addLabel, count, search, sorts, onSearch, onSo
       h('select', { 'aria-label': 'Sort', onChange: (e) => onSort(e.target.value) }, sorts.map(([v, l]) => h('option', { value: v }, l)))),
     h('div', { style: 'height:14px' })];
 }
-const growNote = (hidden) => (hidden ? h('p', { class: 'muted hint grow-note' }, 'More charts appear as your collection grows.') : null);
+const growNote = (hidden) => (hidden ? h('p', { class: 'muted hint grow-note' }, 'Add more entries to see more charts.') : null);
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
@@ -154,7 +158,7 @@ function renderTabs(active) {
   tabsEl.replaceChildren(...[['home', '#/', 'Home'], ['bags', '#/bags', 'Bags'], ['shops', '#/shops', 'Shops'], ['add', '#/add', 'Add'], ['map', '#/map', 'Map'], ['settings', '#/settings', 'Settings']].map(([k, href, label]) => {
     const a = h('a', { href, class: active === k ? 'active' : '', 'aria-current': active === k ? 'page' : null });
     if (k === 'add') a.addEventListener('click', (e) => { e.preventDefault(); addChooser(); });
-    if (k === 'map') a.addEventListener('click', () => { if (location.hash === '#/map') { resetMapViews(); mapView(); } }); // tapping Map while on it goes back to the world
+    if (k === 'map') a.addEventListener('click', () => { if (location.hash === '#/map') { resetMapViews(); mapView(); } }); // tapping Map while on it goes back to the first region
     a.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
     a.append(label);
     return a;
@@ -262,7 +266,7 @@ function countryPicker(values, onChange) {
     input.value = ''; input.placeholder = 'Add another country…'; setOpen(false); drawChips();
   };
   function drawChips() {
-    chips.replaceChildren(...values.map((v) => h('button', { type: 'button', class: 'chip on', 'aria-label': `Remove ${v}`, onClick: () => { values.splice(values.indexOf(v), 1); onChange(values); drawChips(); if (!values.length) input.placeholder = 'Search countries…'; } }, v, h('span', { class: 'x' }, ' ×'))));
+    chips.replaceChildren(...values.map((v) => h('button', { type: 'button', class: 'chip on', 'aria-label': `Remove ${v}`, onClick: () => { values.splice(values.indexOf(v), 1); onChange(values); drawChips(); if (!values.length) input.placeholder = 'Search countries…'; } }, placeText(v), h('span', { class: 'x' }, ' ×'))));
   }
   function drawList() {
     const q = input.value;
@@ -271,7 +275,7 @@ function countryPicker(values, onChange) {
     const head = q.trim() ? null : h('div', { class: 'cpick-head' }, 'Common coffee origins. Type to search every country.');
     const rows = results.map((n, i) => h('div', { role: 'option', 'aria-selected': String(i === active), class: 'cpick-opt' + (i === active ? ' on' : ''),
       // mousedown (not click) so the input keeps focus and the choice lands before blur
-      onMousedown: (e) => { e.preventDefault(); pick(n); }, onClick: () => pick(n) }, n));
+      onMousedown: (e) => { e.preventDefault(); pick(n); }, onClick: () => pick(n) }, placeText(n)));
     list.replaceChildren(head, ...rows, !results.length ? h('div', { class: 'cpick-none' }, `No country matches “${q.trim()}”. Only countries from the list can be added, so spelling stays consistent.`) : null);
     setOpen(true);
   }
@@ -296,22 +300,22 @@ function bagSheet(title, list) {
   const close = () => closeSheet(scrim, sheet);
   const scrim = h('div', { class: 'sheet-scrim', onClick: close });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
-    h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+    h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, placeText(title), ` · ${list.length} Bag${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
     h('div', { style: 'height:8px' }),
     list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
       b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b),
-      h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, (b.origins || []).map(originLabel).join(', ')].filter(Boolean).join(' · ')), stars(b.rating)))));
+      h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, b.roaster || '', b.roaster && b.origins?.length ? ' · ' : '', placeText((b.origins || []).map(originLabel).join(', '))), stars(b.rating)))));
   openSheet(scrim, sheet, close);
 }
 function shopSheet(title, list) {
   const close = () => closeSheet(scrim, sheet);
   const scrim = h('div', { class: 'sheet-scrim', onClick: close });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
-    h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, `${title} · ${list.length} shop${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
+    h('div', { class: 'row space' }, h('h2', { 'data-raw': 'true', style: 'margin:0;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink)' }, placeText(title), ` · ${list.length} Shop${list.length === 1 ? '' : 's'}`), h('button', { class: 'back', type: 'button', onClick: close }, 'Close')),
     h('div', { style: 'height:8px' }),
     list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
       s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : shopArt(s),
-      h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s) || 'Place unknown'), stars(s.rating)))));
+      h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s)), h('div', { class: 'muted', style: 'font-size:14px' }, placeText(shopPlace(s) || 'Place unknown')), stars(s.rating)))));
   openSheet(scrim, sheet, close);
 }
 let armedTile = null; // a tile opens its bag on the second tap; the first tap shows the tooltip
@@ -329,9 +333,9 @@ const fitStats = () => view.querySelectorAll('.stats2 .stat b').forEach((b) => f
 function homeIntro(tab) {
   const pick = (t) => () => { sessionStorage.setItem('homeTab', t); homeView(); };
   return h('header', { class: 'intro' },
-    h('div', { class: 'kickrow kicker' }, h('span', {}, 'Vol. 1 · Coffee log'), h('span', {}, longDate())),
+    h('div', { class: 'kickrow kicker' }, h('span', {}, 'Coffee Log'), h('span', {}, longDate())),
     h('h1', {}, 'Mugg Coffee Atlas'),
-    h('div', { class: 'segmented hometabs', role: 'tablist', 'aria-label': 'Splash page' },
+    h('div', { class: 'segmented hometabs', role: 'tablist', 'aria-label': 'Bags or shops' },
       ['Bags', 'Shops'].map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === t.toLowerCase()), class: tab === t.toLowerCase() ? 'on' : '', onClick: tab === t.toLowerCase() ? null : pick(t.toLowerCase()) }, t))));
 }
 
@@ -350,7 +354,7 @@ async function shopsHome() {
     const w = cw();
     countryEl.innerHTML = shopCountryBars(shops, w) || '';
     drinkEl.innerHTML = drinkBars(shops, w) || '';
-    monthEl.innerHTML = visitsMonthly(shops, w) || '<span class="muted">Shops dated to the month or day show up here.</span>';
+    monthEl.innerHTML = visitsMonthly(shops, w) || '<span class="muted hint">Shops dated to the month or day show up here.</span>';
   };
   draw();
   let lastW = cw();
@@ -359,7 +363,7 @@ async function shopsHome() {
   const stat = (label, value, explain, to) => h('button', {
     type: 'button', class: 'stat', 'data-tip': explain, 'data-open': label,
     onClick: () => { if (to && armedTile === label) { armedTile = null; sessionStorage.setItem('mapMode', 'shops'); go(to); } else armedTile = to ? label : null; }
-  }, h('b', {}, value), h('span', {}, label));
+  }, h('b', {}, placeText(value)), h('span', {}, titleCase(label)));
   /* treemap: country (block) colored by coffee region, sized by number of shops */
   const tmHolder = h('div', { class: 'tm-holder' }), legendEl = h('div', { class: 'hero-legend' });
   let leaves = [];
@@ -387,7 +391,7 @@ async function shopsHome() {
     shops.length ? h('p', { class: 'hero-sub' }, `in ${cities.size} cit${cities.size === 1 ? 'y' : 'ies'} and ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'}`) : null,
     shops.length ? [tmHolder, legendEl] : null,
     best.length ? [h('p', { class: 'hero-cap muted' }, 'Top rated'),
-      h('div', { class: 'toprated' }, best.map((s) => h('a', { href: `#/shop/${s.id}` }, h('span', { class: 'grow' }, h('b', {}, s.name), h('i', {}, [s.city, s.country && originLabel(s.country)].filter(Boolean).join(', '))), stars(s.rating))))] : null,
+      h('div', { class: 'toprated' }, best.map((s) => h('a', { href: `#/shop/${s.id}` }, h('span', { class: 'grow' }, h('b', {}, s.name), h('i', {}, placeText([s.city, s.country && originLabel(s.country)].filter(Boolean).join(', ')))), stars(s.rating))))] : null,
     shops.length ? null : h('a', { class: 'btile next', href: '#/shop-add', 'aria-label': 'Add your first shop', style: 'display:block;width:72px' }));
   const stats = h('div', { class: 'stats stats2' },
     stat('Cities', cities.size, 'Different cities with a coffee shop visit.', '#/map'),
@@ -397,10 +401,10 @@ async function shopsHome() {
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/shop/${latest.id}` },
     latest.photo ? h('img', { src: urlFor(latest.photo), alt: '' }) : shopArt(latest),
     h('div', { class: 'grow' }, h('span', { class: 'kicker' }, latest.date?.value ? `Latest visit · ${fmtDate(latest.date)}` : 'Latest visit'), h('div', { class: 'latest-name' }, latest.name),
-      h('div', { class: 'place' }, shopPlace(latest)), stars(latest.rating))) : null;
+      h('div', { class: 'place' }, placeText(shopPlace(latest))), stars(latest.rating))) : null;
   const shopCharts = [
     countries.size >= 2 ? card('Shops by Country', 'Colored by coffee region', countryEl, raw(shopCountryLegend(shops))) : null,
-    shops.filter(drinkOf).length >= 3 ? card('Drinks Ordered', 'The drinks ordered most', drinkEl) : null,
+    shops.filter(drinkOf).length >= 3 ? card('Drinks Ordered', 'Number of visits for each drink', drinkEl) : null,
     recentMonths(shops.map((s) => s.date)).size >= 2 ? card('Visits per Month', 'The last 12 months', monthEl) : null].filter(Boolean);
   view.replaceChildren(
     homeIntro('shops'), hero,
@@ -420,15 +424,16 @@ async function homeView() {
   const tally = (arr) => { const m = new Map(); arr.forEach((x) => m.set(x, (m.get(x) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])); };
   const byOrigin = tally(single.map((b) => b.origins[0]));
   const topFlavor = tally(bags.flatMap((b) => b.flavors || []))[0];
+  const highs = bags.map((b) => ({ b, a: masl(b.altitude) })).filter((x) => x.a).sort((x, y) => y.a.hi - x.a.hi); // bags with an altitude, highest first
 
   const cw = () => Math.max(250, Math.min(700, Math.round(view.clientWidth - 36 - 32)));
   const mix = processMix(bags);
   const monthsEl = h('div'), stripEl = h('div'), gridEl = h('div');
   const draw = () => {
     const w = cw();
-    monthsEl.innerHTML = monthlyStack(bags, w) || '<span class="muted">Bags dated to the month or day show up here.</span>';
-    stripEl.innerHTML = ratingStrip(bags, w) || '<span class="muted">Rate a bag to see it here.</span>';
-    gridEl.innerHTML = flavorBars(bags, w) || '<span class="muted">Add tasting notes to see the most common ones here.</span>';
+    monthsEl.innerHTML = monthlyStack(bags, w) || '<span class="muted hint">Bags dated to the month or day show up here.</span>';
+    stripEl.innerHTML = ratingStrip(bags, w) || '<span class="muted hint">Rate a bag to see it here.</span>';
+    gridEl.innerHTML = flavorBars(bags, w) || '<span class="muted hint">Add tasting notes to see the most common ones here.</span>';
   };
   draw();
   let lastW = cw();
@@ -462,7 +467,7 @@ async function homeView() {
   tmHolder.addEventListener('click', (e) => openLeaf(e.target));
   tmHolder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTip(e.target.closest('[data-tip]')); openLeaf(e.target); } });
   const hero = h('section', { class: 'hero', 'aria-label': 'Your collection' },
-    h('div', { class: 'hero-top' }, num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Snap your first bag')),
+    h('div', { class: 'hero-top' }, num, h('div', { class: 'hero-l' }, bags.length ? (bags.length === 1 ? 'bag' : 'bags') : 'Add your first bag')),
     bags.length ? h('p', { class: 'hero-sub' }, `from ${countries.size} countr${countries.size === 1 ? 'y' : 'ies'} and ${roasters.size} roaster${roasters.size === 1 ? '' : 's'}`) : null,
     bags.length ? tmHolder : h('a', { class: 'btile next', href: '#/add', 'aria-label': 'Add your first bag', style: 'display:block;width:72px' }),
     bags.length ? legendEl : null);
@@ -471,17 +476,18 @@ async function homeView() {
   const stat = (label, value, explain, to) => h('button', {
     type: 'button', class: 'stat', 'data-tip': explain, 'data-open': label,
     onClick: () => { if (to && armedTile === label) { armedTile = null; go(to); } else armedTile = to ? label : null; }
-  }, h('b', {}, value), h('span', {}, label));
-  const stats = h('div', { class: 'stats stats2' },
+  }, h('b', {}, placeText(value)), h('span', {}, titleCase(label)));
+  const stats = h('div', { class: 'stats stats2 four' },
     stat('Countries', countries.size, 'Different countries your single-origin bags come from. Blends are left out.', '#/map'),
     stat('Top origin', byOrigin[0] ? originLabel(byOrigin[0][0]) : '–', byOrigin[0] ? `${originLabel(byOrigin[0][0])} is on ${byOrigin[0][1]} of your bags.` : 'Your most common origin shows up here.'),
-    stat('Top flavor', topFlavor ? topFlavor[0] : '–', topFlavor ? `${topFlavor[0]} is noted on ${topFlavor[1]} bag${topFlavor[1] === 1 ? '' : 's'}.` : 'Add tasting notes to see this.'));
+    stat('Top flavor', topFlavor ? topFlavor[0] : '–', topFlavor ? `${topFlavor[0]} is noted on ${topFlavor[1]} bag${topFlavor[1] === 1 ? '' : 's'}.` : 'Add tasting notes to see this.'),
+    stat('Average altitude', highs.length ? `${meters(highs.reduce((s, x) => s + x.a.mid, 0) / highs.length)} masl` : '–', highs.length ? `Meters above sea level, from the ${highs.length === 1 ? 'one bag that lists' : `${highs.length} bags that list`} it.${highs.length > 1 ? ` The highest is ${bagTitle(highs[0].b)}, up to ${meters(highs[0].a.hi)}.` : ''}` : 'Add the altitude printed on a bag to see this.'));
 
   const latest = bags.length ? [...bags].sort((a, b) => b.created - a.created)[0] : null;
   const latestCard = latest ? h('a', { class: 'card latest', href: `#/bag/${latest.id}` },
     latest.photos?.front ? h('img', { src: urlFor(latest.photos.front), alt: '' }) : bagArt(latest),
     h('div', { class: 'grow' }, h('span', { class: 'kicker' }, bagDate(latest).value ? `Latest entry · ${fmtDate(bagDate(latest))}` : 'Latest entry'), h('div', { class: 'latest-name' }, bagTitle(latest), sampleTag(latest)),
-      h('div', { class: 'place' }, [latest.roaster && latest.name ? latest.roaster : '', bagPlace(latest)].filter(Boolean).join(' · ')), stars(latest.rating))) : null;
+      h('div', { class: 'place' }, latest.roaster && latest.name ? latest.roaster + (bagPlace(latest) ? ' · ' : '') : '', placeText(bagPlace(latest))), stars(latest.rating))) : null;
 
   const intro = homeIntro('bags');
   const cals = await getCals(), nowY = new Date().getFullYear();
@@ -497,12 +503,12 @@ async function homeView() {
   } else if (inSeason) {
     adventCard = h('a', { class: 'card advstrip advstart', href: '#/advent-new' },
       h('b', { style: 'font-family:var(--serif);font-size:20px;color:var(--clay)' }, 'Start This Year’s Advent Calendar'),
-      h('div', { class: 'muted hint' }, '24 days, one bag a day'));
+      h('div', { class: 'muted hint' }, 'Log one bag a day for 24 days.'));
   }
   const ratedTop = tally(single.filter((b) => b.rating).map((b) => b.origins[0]))[0];
   const bagCharts = [
     recentMonths(bags.map(bagDate)).size >= 2 ? card('Bags per Month', 'The last 12 months, split by process', monthsEl, raw(processLegend())) : null,
-    mix && bags.filter((b) => b.process).length >= 3 ? card('Process Mix', 'How the shelf splits across every bag', raw(mix)) : null,
+    mix && bags.filter((b) => b.process).length >= 3 ? card('Process Mix', 'Share of bags by process', raw(mix)) : null,
     ratedTop && ratedTop[1] >= 2 ? card('Rating by Origin', 'Each dot is one bag. The bar marks the average.', stripEl) : null,
     topFlavor && topFlavor[1] >= 2 ? card('Top Flavor Notes', 'How many bags carry each note, colored by coffee region', gridEl) : null].filter(Boolean);
   view.replaceChildren(
@@ -539,7 +545,7 @@ async function shopsView() {
       const where = shopPlace(s) || (s.check ? 'Needs a city' : '');
       return h('a', { class: 'entry nonum', href: `#/shop/${s.id}` },
         h('span', { class: 'entry-main' }, h('span', { class: 'entry-name' }, shopTitle(s), sampleTag(s)),
-          h('span', { class: 'entry-place' }, h('span', {}, [order, where].filter(Boolean).join(' · ')))),
+          h('span', { class: 'entry-place' }, h('span', {}, order ? order + (where ? ' · ' : '') : '', placeText(where)))),
         stars(s.rating));
     }));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty' }, shops.length ? 'No matches.' : 'No shops yet.'));
@@ -571,7 +577,7 @@ async function bagsView() {
       h('span', { class: 'entry-main', 'aria-hidden': 'true' },
         b.roaster && b.name ? h('span', { class: 'entry-kick' }, b.roaster) : null,
         h('span', { class: 'entry-name' }, bagTitle(b), sampleTag(b)),
-        bagPlace(b) ? h('span', { class: 'entry-place' }, regionDot(b.origins), h('span', {}, bagPlace(b))) : null),
+        bagPlace(b) ? h('span', { class: 'entry-place' }, regionDot(b.origins), h('span', {}, placeText(bagPlace(b)))) : null),
       h('span', { 'aria-hidden': 'true' }, stars(b.rating)))));
     if (!list.length) grid.replaceChildren(h('div', { class: 'empty' }, bags.length ? 'No matches.' : 'No bags yet.'));
   };
@@ -640,15 +646,15 @@ async function formView(editId, adv, carry) {
   const showErr = (msg) => { errBox.textContent = msg; errBox.hidden = !msg; if (msg) errBox.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
   /* --- photos --- */
-  const frontPicker = photoSlot({ label: 'Photograph the bag', hint: 'Take a photo or choose one', blob: photos.front, required: true, hero: true, onChange: (b, when) => {
+  const frontPicker = photoSlot({ label: 'Photograph the Bag', hint: 'Take a photo or choose one', blob: photos.front, required: true, hero: true, onChange: (b, when) => {
     photos.front = b; showErr('');
     if (when && !existing && !advCal && d.date.precision === 'day' && d.date.value === today && when !== today) { d.date.value = when; drawDate(); toast('Date set from the photo'); }
     saveDraft();
   } });
   // Optional photos stay out of the way until asked for: the back of the bag, and any paper insert that came with the coffee.
   const OPT = [
-    { key: 'back', pill: 'Add Back of Bag', label: 'Back of bag', hint: 'Roast notes, origin details' },
-    { key: 'insert', pill: 'Add Paper Insert', label: 'Paper insert', hint: 'The card or note that came with the coffee' }
+    { key: 'back', pill: 'Add Back of Bag', label: 'Back of Bag', hint: 'Roast notes, origin details' },
+    { key: 'insert', pill: 'Add Paper Insert', label: 'Paper Insert', hint: 'The card or note that came with the coffee' }
   ];
   const optOpen = { back: !!photos.back, insert: !!photos.insert };
   const optWrap = h('div', { class: 'optwrap' });
@@ -678,7 +684,7 @@ async function formView(editId, adv, carry) {
     sameBox.append(h('button', { type: 'button', class: 'samebtn', onClick: () => {
       d.origins = [...(last.origins || [])]; d.process = last.process || '';
       saveDraft(); formDraftRerender();
-    } }, h('span', { class: 'samebtn-t' }, 'Same origin and process as last bag'), h('span', { class: 'samebtn-s' }, summary)));
+    } }, h('span', { class: 'samebtn-t' }, 'Same Origin and Process as Last Bag'), h('span', { class: 'samebtn-s' }, summary)));
   }
   // re-render in place after "same as last", keeping typed text and photos
   function formDraftRerender() { sessionStorage.setItem('quietRestore', '1'); putMeta('draft', { ...d, photos: snapPhotos() }).then(() => formView()); }
@@ -712,7 +718,7 @@ async function formView(editId, adv, carry) {
     saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; showErr('');
     try {
       const known = roasters.find((r) => r.toLowerCase() === d.roaster.trim().toLowerCase());
-      d.roaster = known || d.roaster.trim(); d.name = d.name.trim(); d.region = d.region.trim(); d.boughtAt = d.boughtAt.trim();
+      d.roaster = known || d.roaster.trim(); d.name = d.name.trim(); d.region = d.region.trim(); d.altitude = (d.altitude || '').trim(); d.boughtAt = d.boughtAt.trim();
       const bag = { ...(existing || {}), ...d, photos: { ...snapPhotos(), ...(existing?.photos?.insert2 ? { insert2: existing.photos.insert2 } : {}) } };
       await putBag(bag);
       clearTimeout(draftTimer); if (!advCal) await delMeta('draft');
@@ -725,12 +731,13 @@ async function formView(editId, adv, carry) {
     }
   }
 
-  const hasDetails = editId && (d.region || d.flavors.length || d.boughtAt || d.notes || d.buyAgain);
+  const hasDetails = editId && (d.region || d.altitude || d.flavors.length || d.boughtAt || d.notes || d.buyAgain);
   const details = h('details', { class: 'more', open: hasDetails || restored }, h('summary', {}, 'More Details'),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Tasting notes'), chipsInput({ values: d.flavors, top: FLAVORS_TOP, more: FLAVORS_MORE, placeholder: 'Add your own note, then Return', onChange: (v) => { d.flavors = v; saveDraft(); } })),
-    h('label', { class: 'tgl-row' }, h('span', {}, 'Would buy again'), h('input', { type: 'checkbox', role: 'switch', class: 'tgl', checked: d.buyAgain, onChange: (e) => { d.buyAgain = e.target.checked; saveDraft(); } })),
+    h('label', { class: 'tgl-row' }, h('span', {}, 'Would Buy Again'), h('input', { type: 'checkbox', role: 'switch', class: 'tgl', checked: d.buyAgain, onChange: (e) => { d.buyAgain = e.target.checked; saveDraft(); } })),
     h('label', { class: 'f' }, h('span', {}, 'Region'), h('input', { value: d.region, autocapitalize: 'words', onInput: (e) => { d.region = e.target.value; saveDraft(); } })),
-    h('label', { class: 'f' }, h('span', {}, 'Where bought'), h('input', { value: d.boughtAt, list: 'wheres', autocomplete: 'off', onInput: (e) => { d.boughtAt = e.target.value; saveDraft(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Altitude (masl)'), h('input', { value: d.altitude || '', placeholder: '1,900', autocomplete: 'off', onInput: (e) => { d.altitude = e.target.value; saveDraft(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Where Bought'), h('input', { value: d.boughtAt, list: 'wheres', autocomplete: 'off', onInput: (e) => { d.boughtAt = e.target.value; saveDraft(); } })),
     h('label', { class: 'f' }, h('span', {}, 'Notes'), h('textarea', { value: d.notes, onInput: (e) => { d.notes = e.target.value; saveDraft(); } })));
 
   view.replaceChildren(
@@ -740,9 +747,9 @@ async function formView(editId, adv, carry) {
     frontPicker,
     optWrap,
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Roaster'), roasterInput, h('datalist', { id: 'roasters' }, roasters.map((r) => h('option', { value: r }))), roasters.length ? h('div', { style: 'margin-top:8px' }, recentsEl) : null),
-    h('label', { class: 'f' }, h('span', {}, 'Coffee name'), h('input', { value: d.name, autocapitalize: 'words', onInput: (e) => { d.name = e.target.value; saveDraft(); } })),
+    h('label', { class: 'f' }, h('span', {}, 'Coffee Name'), h('input', { value: d.name, autocapitalize: 'words', onInput: (e) => { d.name = e.target.value; saveDraft(); } })),
     sameBox,
-    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Origin (add more than one for a blend)'), origins),
+    h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Origin'), h('p', { class: 'hint', style: 'margin:0 0 6px' }, 'Add more than one for a blend.'), origins),
     h('label', { class: 'f' }, h('span', {}, 'Process'), processSel),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Rating'), starPicker(d.rating, (n) => { d.rating = n; saveDraft(); })),
     h('div', { class: 'f' }, h('span', { class: 'lbl' }, 'Date of the bag'), dateBox),
@@ -765,16 +772,40 @@ async function detailView(id) {
       h('span', { class: 'kicker' }, [`Entry No. ${pad2(no)}`, when, b.advent ? `Advent day ${b.advent.day}` : ''].filter(Boolean).join(' · ')),
       h('h1', { 'data-raw': 'true' }, bagTitle(b), sampleTag(b)),
       b.roaster && b.name ? h('span', { class: 'from' }, `from ${b.roaster}`) : null,
-      b.rating || b.buyAgain ? h('div', { class: 'verdict' }, b.rating ? stars(b.rating) : null, b.buyAgain ? h('span', {}, '✓ Would buy again') : null) : null),
+      b.rating || b.buyAgain ? h('div', { class: 'verdict' }, b.rating ? stars(b.rating) : null, b.buyAgain ? h('span', {}, '✓ Would Buy Again') : null) : null),
     b.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), b.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = b.check; delete b.check; await putBag(b); toast('Note cleared', async () => { b.check = old; await putBag(b); detailView(id); }); detailView(id); } }, 'Clear Note')) : null,
     h('dl', { class: 'ledger' },
-      row('Origin', bagPlace(b) ? [regionDot(b.origins), bagPlace(b)] : ''), row('Process', b.process), row('On the label', b.processNote),
+      row('Origin', bagPlace(b) ? [regionDot(b.origins), placeOf(b) ? h('a', { class: 'placelink', href: `#/place/${placeOf(b).id}` }, placeText(bagPlace(b)), h('span', { 'aria-hidden': 'true' }, ' ›')) : h('span', {}, placeText(bagPlace(b)))] : ''), row('Process', b.process), row('On the label', b.processNote),
       row('Tasting', b.flavors?.length ? b.flavors.map((f) => h('span', { class: 'stamp' }, f)) : ''),
-      row('Producer', b.producer), row('Variety', b.variety), row('Altitude', b.altitude), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
+      row('Producer', b.producer), row('Variety', b.variety), row('Altitude', altitudeText(b.altitude)), row('Roast date', b.roastDate), row('Bag size', b.bagSize),
       row('Bought at', b.boughtAt), row('Notes', b.notes || 'No notes yet.', 'prose')),
     h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this bag and its photos?')) { await deleteBag(b.id); toast('Bag deleted', async () => { await putBag(b); go(`#/bag/${b.id}`); }); go('#/bags'); } } }, 'Delete Bag'));
 }
 
+/** A place a bag comes from: where it is, how coffee grows there, and photos to swipe through. */
+async function placeView(id) {
+  const p = PLACES.find((x) => x.id === id);
+  if (!p) return go('#/map');
+  renderTabs('map');
+  const [all, features, areas] = [await getAllBags(), await loadGeo(), (await import('./geo/growing-areas.json')).default];
+  const bags = all.filter((b) => placeOf(b) === p).sort((a, b) => b.created - a.created);
+  const map = h('div', { class: 'placemap' });
+  map.innerHTML = renderPlaceMap(p, features, areas);
+  const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  view.replaceChildren(
+    h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => (history.length > 1 ? history.back() : go('#/map')) }, '‹ Back')),
+    h('div', { class: 'entry-head' }, h('h1', { 'data-raw': 'true' }, p.name), h('span', { class: 'from' }, p.within)),
+    map,
+    h('p', { class: 'placetext' }, p.about),
+    h('dl', { class: 'ledger placefacts' }, p.facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+    h('h2', { class: 'placeh' }, p.photosTitle),
+    h('div', { class: 'placephotos', tabindex: '0', role: 'region', 'aria-label': 'Photos. Scroll sideways to see more.' }, p.photos.map((f) => h('figure', {},
+      h('img', { src: f.src, alt: f.alt, loading: 'lazy', style: f.pos ? `object-position:${f.pos}` : null }),
+      h('figcaption', {}, h('b', {}, f.title), h('span', {}, f.text),
+        h('small', {}, `${f.where}. Photo: `, out(f.page, f.by), ', ', f.license[1] ? out(f.license[1], f.license[0]) : f.license[0]))))),
+    bags.length ? h('h2', { class: 'placeh' }, 'Your Bags From Here') : null,
+    bags.length ? h('div', { class: 'placebags' }, bags.map((b) => h('a', { href: `#/bag/${b.id}` }, h('b', {}, bagTitle(b)), b.roaster && b.name ? h('span', {}, b.roaster) : null))) : null);
+}
 
 let geoCache, mapResize = null, homeResize = null;
 window.addEventListener('resize', () => { mapResize && mapResize(); homeResize && homeResize(); });
@@ -799,10 +830,13 @@ async function loadGeo() {
   return geoCache;
 }
 
+const countriesText = (names) => { const n = countCountries(names); return `${n} Countr${n === 1 ? 'y' : 'ies'}`; };
+
 async function mapView() {
   renderTabs('map');
   const bags = statBags(await getAllBags());
   const features = await loadGeo();
+  const areas = (await import('./geo/growing-areas.json')).default;
 
   // bags per Natural Earth shape; Hawaii bags are kept apart from the mainland US
   const counts = new Map(), byCountry = new Map();
@@ -821,53 +855,90 @@ async function mapView() {
     return shopsMapView(seg);
   }
 
-  const current = VIEWS.find((v) => v.id === sessionStorage.getItem('mapView')) || VIEWS[0];
-  const chips = h('div', { class: 'chips zoomchips', role: 'tablist', 'aria-label': 'Zoom to a region' },
-    VIEWS.map((v) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(v.id === current.id), class: 'chip' + (v.id === current.id ? ' on' : ''), onClick: () => { sessionStorage.setItem('mapView', v.id); mapView(); } }, v.chip)));
-
-  const holder = h('div', { class: 'mapframe' });
-  // draw at the real width so labels stay 11px+ and a rotated phone gets a bigger, roomier map
-  const mapWidth = () => Math.max(300, Math.min(760, Math.round(view.clientWidth - 36)));
-  const mapHeight = () => Math.min(600, Math.max(320, window.innerHeight - 130)); // never taller than the screen (matters when the phone is rotated)
-  const legend = h('div', { class: 'lg', role: 'group', 'aria-label': 'Bags per country' });
-  const rampLegend = () => [
-    h('div', { class: 'lg-head' }, h('span', {}, 'Bags per country'), h('span', { class: 'lg-grows' }, h('i', { class: 'lg-dot' }), 'Grows coffee')),
-    h('div', { class: 'lg-ramp' }, LEGEND.map(([label, k]) => h('div', { class: 'lg-item' }, h('i', { class: 'lg-sw', style: `background:${rampFor(current.region)[k - 1]}` }), h('span', {}, label))))];
-  const draw = () => {
-    const r = renderMap(current, features, counts, mapWidth(), mapHeight());
-    holder.innerHTML = r.svg;
-    if (current.id === 'world') {
-      const regs = REGION_COLORS.filter(([n]) => [...counts.keys()].some((c) => featureRegion(c) === n));
-      legend.replaceChildren(h('p', { class: 'muted hint', style: 'margin:0 0 6px' }, 'Larger circles indicate more bags consumed.'),
-        h('div', { class: 'vlegend', style: 'margin:0 0 8px' }, regs.map(([n, c]) => h('span', {}, h('i', { style: `background:${c}` }), n))));
-    } else legend.replaceChildren(...rampLegend());
+  // one strip along the coffee belt: a region fills the screen, the others are a swipe to the right
+  let at = Math.max(0, BELT_STOPS.findIndex((v) => v.id === sessionStorage.getItem('mapView')));
+  const holder = h('div', { class: 'beltinner' });
+  const raw = (html) => { const d = h('span'); d.innerHTML = html; return d.firstChild; };
+  const strip = h('div', { class: 'beltscroll', tabindex: '0', role: 'region', 'aria-label': 'Map of the coffee belt. Scroll sideways to see other regions.' }, holder);
+  const hint = h('button', { type: 'button', class: 'belthint', onClick: () => goTo(at + 1) },
+    h('span', {}, 'Scroll to see other regions'), h('span', { class: 'belthint-arrow', 'aria-hidden': 'true' }, raw('<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>')));
+  const chipEls = BELT_STOPS.map((v, i) => h('button', { type: 'button', role: 'tab', class: 'chip', onClick: () => goTo(i) }, v.chip));
+  const chips = h('div', { class: 'chips zoomchips', role: 'tablist', 'aria-label': 'Go to a region' }, chipEls);
+  const mapWidth = () => Math.max(284, Math.min(760, Math.round(view.clientWidth - 36)));
+  const stopX = (i) => Math.min(beltX(BELT_STOPS[i].west, beltWidth(mapWidth())), beltWidth(mapWidth()) - mapWidth());
+  const mark = () => {
+    chipEls.forEach((c, i) => { c.classList.toggle('on', i === at); c.setAttribute('aria-selected', String(i === at)); });
+    hint.classList.toggle('gone', at !== 0); hint.tabIndex = at ? -1 : 0;
   };
-  draw();
+  const goTo = (i) => strip.scrollTo({ left: stopX(Math.min(i, BELT_STOPS.length - 1)), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  /** The notes logged most on this region's bags, most common first. */
+  const yours = (region) => {
+    const n = new Map();
+    for (const b of bags) if ((b.origins || []).some((o) => featureRegion(neName(o)) === region)) for (const f of new Set(b.flavors || [])) n.set(f, (n.get(f) || 0) + 1);
+    const top = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 3).map(([f], i) => (i ? f.toLowerCase() : f));
+    return top.length ? h('dd', {}, top.join(', ')) : h('dd', { class: 'hint' }, 'None logged yet.');
+  };
+  const draw = () => {
+    const w = beltWidth(mapWidth());
+    holder.innerHTML = renderMap(BELT, features, counts, w, Math.max(200, window.innerHeight - 130), areas, { src: beltRelief, bounds: BELT_RELIEF }).svg;
+    holder.style.width = `${w}px`;
+    holder.append(...BELT_STOPS.map((v, i) => h('div', { class: 'beltstop', style: `left:${stopX(i)}px;width:${mapWidth() - 2}px` },
+      h('dl', { class: 'beltnotes' },
+        h('div', {}, h('dt', {}, 'Typical Notes'), h('dd', {}, v.typical.join(', '))),
+        h('div', {}, h('dt', {}, 'Your Notes'), yours(v.region))))));
+  };
+  const beltmap = h('div', { class: 'beltmap' }, strip, hint, h('p', { class: 'beltkey' }, h('i', { class: 'lg-dot' }), 'Grows Coffee'));
+  // the notes area is as tall as the longest list needs, so nothing is cut off
+  const fitNotes = () => beltmap.style.setProperty('--notes', `${Math.max(...[...holder.querySelectorAll('.beltnotes')].map((d) => d.offsetHeight))}px`);
+  draw(); mark();
+  strip.addEventListener('scroll', () => {
+    const near = BELT_STOPS.map((_, i) => Math.abs(stopX(i) - strip.scrollLeft)), i = near.indexOf(Math.min(...near));
+    if (i !== at) { at = i; sessionStorage.setItem('mapView', BELT_STOPS[i].id); mark(); }
+  }, { passive: true });
   let lastW = mapWidth();
-  mapResize = () => { if (location.hash.startsWith('#/map') && Math.abs(mapWidth() - lastW) > 24) { lastW = mapWidth(); draw(); } };
+  mapResize = () => { if (location.hash.startsWith('#/map') && Math.abs(mapWidth() - lastW) > 24) { const keep = at; lastW = mapWidth(); draw(); fitNotes(); strip.scrollLeft = stopX(keep); } };
   const open = (el) => { const c = el.closest?.('[data-country]')?.dataset.country; if (c) showCountry(c); };
   holder.addEventListener('click', (e) => open(e.target));
   holder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e.target); } });
 
+  // under the map: a bar in each region's color, its countries below with their counts lined up
+  const panels = REGION_COLORS.map(([region, color]) => {
+    const rows = [...byCountry].filter(([c]) => featureRegion(c) === region).sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0]));
+    if (!rows.length) return null;
+    const total = new Set(rows.flatMap(([, list]) => list)).size; // a blend is one bag, however many of these countries are in it
+    return h('section', { class: 'rpanel', style: `--rc:${color}` },
+      h('h3', {}, VIEWS.find((v) => v.region === region)?.title || region, h('span', { class: 'rp-n', 'aria-label': `${total} bag${total === 1 ? '' : 's'}` }, String(total))),
+      h('div', { class: 'rp-list' }, rows.map(([c, list]) => h('button', { type: 'button', class: 'rp-row', 'aria-label': `${originLabel(c)}, ${list.length} bag${list.length === 1 ? '' : 's'}`, onClick: () => showCountry(c) },
+        h('span', {}, placeText(originLabel(c))), h('b', {}, String(list.length))))));
+  }).filter(Boolean);
+  // two columns: each region goes under whichever column is shorter so far
+  const cols = [[], []], tall = [0, 0];
+  for (const p of panels) { const i = tall[0] <= tall[1] ? 0 : 1; cols[i].push(p); tall[i] += 1 + p.querySelectorAll('.rp-row').length; }
+
   function showCountry(name) {
     const list = byCountry.get(name) || [];
-    const title = name === 'Democratic Republic of the Congo' ? 'DR Congo' : name;
+    const title = originLabel(name);
     const close = () => closeSheet(scrim, sheet);
     const scrim = h('div', { class: 'sheet-scrim', onClick: close });
     const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
-      h('div', { class: 'row space' }, h('h2', { style: `margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink);${name === 'Hawaii' ? 'font-style:italic' : ''}` }, `${title} · ${list.length} bag${list.length === 1 ? '' : 's'}`), h('button', { onClick: close, 'aria-label': 'Close', style: 'min-height:44px;min-width:44px;padding:0' }, '✕')),
+      h('div', { class: 'row space' }, h('h2', { style: `margin:0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink)` }, placeText(title), ` · ${list.length} Bag${list.length === 1 ? '' : 's'}`), h('button', { onClick: close, 'aria-label': 'Close', style: 'min-height:44px;min-width:44px;padding:0' }, '✕')),
       h('div', { style: 'height:8px' }),
+      PLACES.filter((p) => list.some((b) => placeOf(b) === p)).map((p) => h('a', { class: 'btn block placebtn', href: `#/place/${p.id}`, onClick: close }, `See ${p.name}`)),
       list.map((b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}`, onClick: close },
         b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b),
         h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(bagDate(b))].filter(Boolean).join(' · ')), stars(b.rating)))));
     openSheet(scrim, sheet, close);
   }
 
-  view.replaceChildren(h('h1', {}, 'Map'), seg,
+  view.replaceChildren(h('h1', { 'data-raw': 'true', class: 'maphead' }, counts.size ? `Coffee from ${countriesText([...counts.keys()])}` : 'No Bags Yet'), seg,
     chips,
-    h('section', { class: 'mapcard' }, h('h3', {}, current.title), current.sub ? h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, current.sub) : h('div', { style: 'height:8px' }), legend, holder,
-      null),
-    bags.length ? null : h('p', { class: 'muted' }, 'No bags yet. Add some, or load sample bags in Settings, to see countries fill in.'));
+    h('section', { class: 'mapcard' }, beltmap,
+      h('p', { class: 'mapcredit hint' }, 'Growing areas are estimates from ', h('a', { href: SPAM.source, target: '_blank', rel: 'noopener' }, 'MapSPAM 2020'), ' by IFPRI, ', h('a', { href: SPAM.license, target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), ', corrected with NOAA elevation.')),
+    panels.length > 1 ? h('div', { class: 'rpanels' }, h('div', {}, cols[0]), h('div', {}, cols[1])) : h('div', { class: 'rpanels one' }, panels),
+    bags.length ? null : h('p', { class: 'muted hint' }, 'No bags yet. Add a bag, or load sample bags in Settings.'));
+  fitNotes();
+  document.fonts?.ready.then(() => { if (beltmap.isConnected) fitNotes(); });
+  strip.scrollLeft = stopX(at);
 }
 
 /* ---------- coffee shops ---------- */
@@ -1083,7 +1154,7 @@ async function shopDetailView(id) {
     h('div', { class: 'entry-head' },
       h('span', { class: 'kicker' }, s.date?.value ? `Visited ${fmtDate(s.date)}` : 'Visit date unknown'),
       h('h1', { 'data-raw': 'true' }, shopTitle(s), sampleTag(s)),
-      shopPlace(s) ? h('span', { class: 'from' }, `in ${shopPlace(s)}`) : null,
+      shopPlace(s) ? h('span', { class: 'from' }, placeText(`in ${shopPlace(s)}`)) : null,
       s.rating ? h('div', { class: 'verdict' }, stars(s.rating)) : null),
     s.check ? h('div', { class: 'note', style: 'margin:12px 0' }, h('b', {}, 'To check: '), s.check, ' ', h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const old = s.check; delete s.check; await putShop(s); toast('Note cleared', async () => { s.check = old; await putShop(s); shopDetailView(id); }); shopDetailView(id); } }, 'Clear Note')) : null,
     h('dl', { class: 'ledger' },
@@ -1119,20 +1190,18 @@ async function shopsMapView(seg) {
       h('div', { style: 'height:8px' }),
       list.map((s) => h('a', { class: 'bagrow', href: `#/shop/${s.id}`, onClick: close },
         s.photo ? h('img', { src: urlFor(s.photo), alt: '' }) : shopArt(s),
-        h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s), sampleTag(s)), h('div', { class: 'muted', style: 'font-size:14px' }, shopPlace(s)), stars(s.rating)))));
+        h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, shopTitle(s), sampleTag(s)), h('div', { class: 'muted', style: 'font-size:14px' }, placeText(shopPlace(s))), stars(s.rating)))));
     openSheet(scrim, sheet, close);
   }
 
-  const cities = new Set(shops.map((s) => `${s.city}|${s.country}`)).size;
-  const countries = new Set(shops.map((s) => s.country).filter(Boolean)).size;
+  const places = shops.map((s) => s.country).filter(Boolean);
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  view.replaceChildren(h('h1', {}, 'Map'), seg, chips,
-    h('section', { class: 'mapcard' }, h('h3', {}, current.title),
-      h('p', { class: 'muted hint', style: 'margin:0 0 10px' }, shops.length ? `${plural(shops.length, 'shop')} · ${plural(cities, 'city').replace('citys', 'cities')} · ${plural(countries, 'country').replace('countrys', 'countries')}` : 'No shops yet.'),
+  view.replaceChildren(h('h1', { 'data-raw': 'true', class: 'maphead' }, shops.length ? [`${plural(shops.length, 'Shop')}`, places.length ? ` in ${countriesText(places)}` : ''] : 'No Shops Yet'), seg, chips,
+    h('section', { class: 'mapcard' },
       holder,
       h('div', { class: 'credit' }, OSM_ATTRIBUTION)),
     h('a', { class: 'btn primary block', href: '#/shop-add', style: 'margin-top:16px' }, 'Add a Shop'),
-    shops.length ? null : h('p', { class: 'muted' }, 'Add a shop, or load sample shops in Settings, to see pins appear.'));
+    shops.length ? null : h('p', { class: 'muted hint' }, 'Add a shop, or load sample shops in Settings.'));
 }
 
 /* ---------- advent calendars ---------- */
@@ -1159,7 +1228,7 @@ async function adventListView() {
       const mine = all.filter((b) => b.advent?.cal === c.id), avg = average(mine);
       return h('a', { class: 'card advcard', href: `#/advent/${c.id}`, style: `border-left:8px solid ${c.colors.accent};background:${c.colors.bg}` },
         h('div', { style: 'font-weight:600;font-size:18px' }, c.name), h('div', { class: 'muted' }, `${c.year} · ${mine.length} of 24 logged${avg ? ` · average ${avg.toFixed(1)}` : ''}`));
-    }) : h('p', { class: 'muted' }, 'No calendars yet.'),
+    }) : h('p', { class: 'muted hint' }, 'No calendars yet.'),
     h('a', { class: 'btn primary block', href: '#/advent-new', style: 'margin-top:16px' }, 'Start a Calendar'));
 }
 
@@ -1258,7 +1327,7 @@ async function settingsView() {
     h('h1', {}, 'Settings'),
     h('h2', {}, 'Backup'),
     h('div', { class: 'card' },
-      h('p', { style: 'margin-top:0' }, `${bags.length} bag${bags.length === 1 ? '' : 's'} on this phone. A backup is one file with all bags, shops and photos. Save it to iCloud Drive or Files from the share sheet.`),
+      h('p', { class: 'hint', style: 'margin-top:0' }, `${bags.length} bag${bags.length === 1 ? '' : 's'} on this phone. A backup is one file with all bags, shops and photos. Save it to iCloud Drive or Files from the share sheet.`),
       h('button', { class: 'primary block', onClick: async () => { const r = await exportBackup(); if (r !== 'cancelled') toast('Backup ready'); } }, 'Export Backup'),
       h('button', { class: 'block', style: 'margin-top:12px', onClick: () => fileIn.click() }, 'Import Backup'), fileIn),
     h('h2', {}, 'Advent'),
@@ -1267,13 +1336,15 @@ async function settingsView() {
       h('label', { class: 'tgl-row', style: 'margin-top:12px' }, h('span', {}, 'Include Advent Bags in Stats and Map'), h('input', { type: 'checkbox', role: 'switch', class: 'tgl', checked: !adventBagsOff(), onChange: (e) => localStorage.setItem('adventInStats', e.target.checked ? '1' : '0') }))),
     h('h2', {}, 'Sample data (for testing)'),
     h('div', { class: 'card' },
-      h('p', { style: 'margin-top:0' }, 'Sample bags are labelled “sample” and are kept separate from your real entries. Removing them never touches real bags.'),
+      h('p', { class: 'hint', style: 'margin-top:0' }, 'Sample bags are labelled “sample” and are kept separate from your real entries. Removing them never touches real bags.'),
       h('button', { class: 'block', onClick: async () => { const n = await addSamples(); toast(`Added ${n} sample bags`); settingsView(); } }, 'Add Sample Bags'),
       h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !sampleCount, onClick: async () => { const gone = bags.filter((x) => x.sample); const n = await deleteSampleBags(); toast(`Removed ${n} sample bags`, async () => { for (const x of gone) await putBag(x); settingsView(); }); settingsView(); } }, `Remove Sample Bags${sampleCount ? ` (${sampleCount})` : ''}`),
       h('button', { class: 'block', style: 'margin-top:12px', onClick: async () => { const n = await addSampleShops(); toast(`Added ${n} sample shops`); settingsView(); } }, 'Add Sample Shops'),
       h('button', { class: 'danger block', style: 'margin-top:12px', disabled: !shopSamples, onClick: async () => { const gone = (await getAllShops()).filter((x) => x.sample); const n = await deleteSampleShops(); toast(`Removed ${n} sample shops`, async () => { for (const x of gone) await putShop(x); settingsView(); }); settingsView(); } }, `Remove Sample Shops${shopSamples ? ` (${shopSamples})` : ''}`)),
     h('h2', {}, 'About'),
-    h('div', { class: 'card' }, h('p', { class: 'about', style: 'margin:0' }, `Mugg Coffee Atlas, version 0.2. Everything stays on this phone unless you save a backup. ${CREDIT}; shop search by OpenStreetMap.`)));
+    h('div', { class: 'card' }, h('p', { class: 'about', style: 'margin:0' }, `Mugg Coffee Atlas, version 0.2. Everything stays on this phone unless you save a backup. ${CREDIT}; shop search by OpenStreetMap.`),
+      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Growing areas on the Map: ', h('a', { href: SPAM.source, target: '_blank', rel: 'noopener' }, SPAM.citation), ', used under ', h('a', { href: SPAM.license, target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), '. Arabica and robusta were combined, places too high or too low for coffee were taken out, and the areas holding about 80% of each country’s remaining coffee were kept and simplified. That leaves none for a few places, such as Hawaii, Panama, Bolivia and Cuba, so those are colored whole.'),
+      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Mountains and heights: ', h('a', { href: ELEV.source, target: '_blank', rel: 'noopener' }, ELEV.citation), '. Not for navigation. Photos on place pages are credited under each one; some are cropped and all are made smaller.')));
 }
 
 /* ---------- router ---------- */
@@ -1289,7 +1360,8 @@ async function route() {
     else if (path === 'add') await formView();
     else if (path === 'edit') await formView(arg);
     else if (path === 'bag') await detailView(arg);
-    else if (path === 'map') { resetMapViews(); await mapView(); } // opening the Map always starts on the world view
+    else if (path === 'map') { resetMapViews(); await mapView(); } // opening the Map always starts on the first region
+    else if (path === 'place') await placeView(arg);
     else if (path === 'shop-add') await shopFormView();
     else if (path === 'shop-edit') await shopFormView(arg);
     else if (path === 'shop') await shopDetailView(arg);

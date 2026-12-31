@@ -1,11 +1,21 @@
 // One world map (Natural Earth projection) showing the coffee belt. Pure functions: data in, SVG string out.
 import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
-import { regionOf, regionColor, inkOn } from './charts.js';
+import { regionOf, regionColor, inkOn, isNotCountry } from './charts.js';
 import { palette, isDark } from './theme.js';
 
 export const CREDIT = 'Made with Natural Earth';
+// CC BY 4.0: name the source, link the license, say it was changed
+export const SPAM = { source: 'https://doi.org/10.7910/DVN/SWPENT', license: 'https://creativecommons.org/licenses/by/4.0/',
+  citation: 'International Food Policy Research Institute (IFPRI), 2026, “Global Spatially-Disaggregated Crop Production Statistics Data for 2020 Version 2.0 Release 2”, Harvard Dataverse, V5' };
+export const ELEV = { source: 'https://doi.org/10.25921/fd45-gt74', citation: 'NOAA National Centers for Environmental Information, 2022, “ETOPO 2022 15 Arc-Second Global Relief Model”' };
 const TROPIC = 23.4366;
+/** Mountain shading (a see-through picture in Mercator) placed by its own corners [west, south, east, north], so it fits any screen width. */
+function reliefImage({ src, bounds: [w, s, e, n] }, proj) {
+  const [x0, y0] = proj([w, n]), [x1, y1] = proj([e, s]);
+  return `<image class="relief" href="${src}" x="${x0.toFixed(2)}" y="${y0.toFixed(2)}" width="${(x1 - x0).toFixed(2)}" height="${(y1 - y0).toFixed(2)}" preserveAspectRatio="none"/>`;
+}
+export const BELT_RELIEF = [-128, -31, 168, 31];
 
 // Saved origins already use Natural Earth spellings. Hawaii is its own shape (cut out of the US polygon).
 export const neName = (c) => (c === 'United States (Hawaii)' ? 'Hawaii' : canonicalCountry(c) || c);
@@ -24,6 +34,18 @@ export const VIEWS = [
   { id: 'asia', region: 'Asia and Pacific', title: 'Asia-Pacific', chip: 'Asia-Pacific', sub: 'Southeast Asia · Oceania · Pacific Islands', extent: [66, -34, 158, 28], aspect: 0.9, hawaiiInset: true,
     projLabel: 'Mercator', make: () => geoMercator().rotate([-112, 0]), centerLon: 112 }
 ];
+
+// The coffee belt as one long strip, about as tall as the tropics. A screen shows one region (88 degrees of longitude); the rest is a swipe away.
+export const BELT = { id: 'belt', title: 'The Coffee Belt', extent: [-118, -28, 158, 28], hawaiiInset: true, projLabel: 'Mercator', make: () => geoMercator().rotate([-20, 0]), centerLon: 20 };
+export const BELT_SPAN = 88;
+// typical: broad tendencies that roasters' and reviewers' guides agree on, not a rule for any one bag
+export const BELT_STOPS = [
+  { id: 'americas', west: -118, typical: ['Chocolate', 'nuts', 'caramel', 'citrus'] },
+  { id: 'africa', west: -20, typical: ['Berries', 'citrus', 'florals', 'dried fruit'] },
+  { id: 'asia', west: 70, typical: ['Earth', 'herbs', 'cedar', 'dark chocolate'] }
+].map((s) => { const v = VIEWS.find((x) => x.id === s.id); return { ...s, chip: v.chip, region: v.region }; });
+export const beltWidth = (screen) => Math.round((screen * (BELT.extent[2] - BELT.extent[0])) / BELT_SPAN);
+export const beltX = (lon, width) => ((lon - BELT.extent[0]) / (BELT.extent[2] - BELT.extent[0])) * width;
 
 // Sequential classes, ColorBrewer logic: light = few bags, dark = many. Colours live in CSS (.k0..k4).
 export const classFor = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4);
@@ -73,7 +95,6 @@ function extentPoints([w, s, e, n]) {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Places that are not countries (set in italics on the map so they read as a different kind of thing).
-const NOT_COUNTRY = new Set(['Hawaii']);
 const shortName = (n) => ({ 'Democratic Republic of the Congo': 'DR Congo', "People's Republic of China": 'China', 'Republic of the Congo': 'Congo' }[n] || n);
 
 // Visual centre: centroid of the feature's largest polygon, so islands don't drag the label off.
@@ -92,7 +113,7 @@ function labelPoint(feature, path) {
 // Proportional circles: area is proportional to bags, so radius goes with the square root.
 export const circleRadius = (n, maxN, width) => Math.max(4, Math.min(22, width * 0.047) * Math.sqrt(n / maxN));
 /** counts: Map<Natural Earth name, bags>. Returns { svg, width, height }. */
-export function renderMap(view, features, counts, width = 360, maxHeight = 600) {
+export function renderMap(view, features, counts, width = 360, maxHeight = 600, areas = null, relief = null) {
   const WORLD = view.id === 'world';
   const pts = extentPoints(view.extent);
   const aspect = (() => {
@@ -123,7 +144,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
   // everything outside the belt is faded back so the coffee region is the clearest part of the map
   const fades = WORLD ? `<path class="fade" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z ${bandD}"/>` : '';
 
-  let paths = '', bagPaths = '';
+  let paths = '', bagPaths = '', spotPaths = '', edges = '';
   const withBags = [];
   for (const f of features) {
     const name = f.properties.NAME_EN, rawN = counts.get(name) || 0;
@@ -133,9 +154,15 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     if (!d) continue;
     const k = classFor(n);
     const grow = !n && GROWING.has(name);
-    const fill = n ? rampFor(featureRegion(name))[k - 1] : null;
-    const el = `<path d="${d}" class="land k${k}${grow ? ' grow' : ''}"${fill ? ` style="fill:${fill}"` : ''}${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
+    // with growing areas: the country itself is a faint tint and the places where its coffee grows carry the color.
+    // Where the data has none (Hawaii, Panama) the whole shape is colored, as before.
+    const grown = areas?.[name], full = n && areas ? regionColor(featureRegion(name)) : null;
+    const fill = n ? (areas ? (grown ? mixHex(full, palette().land, 0.26) : full) : rampFor(featureRegion(name))[k - 1]) : null;
+    const el = `<path d="${d}" class="land k${k}${grow && !grown ? ' grow' : ''}"${fill ? ` style="fill:${fill}"` : ''}${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
+    const spots = grown ? `<path class="grown" d="${path({ type: 'MultiPolygon', coordinates: grown }) || ''}"${full ? ` style="fill:${full};stroke:${full}"` : ''}/>` : '';
     if (n) bagPaths += el; else paths += el;
+    spotPaths += spots;
+    if (areas) edges += d;
     if (rawN) withBags.push([f, rawN, k, fill]);
   }
 
@@ -220,16 +247,16 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600) 
     if (!pick) continue;
     placed.push(pick.box);
     if (pick.leader) labels += `<line class="leader" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${pick.px.toFixed(1)}" y2="${pick.py.toFixed(1)}"/><circle class="leader-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.8"/>`;
-    labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}"${pick.leader || !it.fill ? '' : ` style="fill:${inkOn(it.fill)}"`} class="lab ${pick.leader ? 'out' : 't' + k}${NOT_COUNTRY.has(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
+    labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}"${pick.leader || !it.fill || areas ? '' : ` style="fill:${inkOn(it.fill)}"`} class="lab ${pick.leader || areas ? 'out' : 't' + k}${isNotCountry(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
   }
 
-  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${furniture}${labels}${hits}${bubbles}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET) : ''}</svg>`;
+  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${relief ? reliefImage(relief, proj) : ''}${spotPaths}${edges ? `<path class="edges" d="${edges}"/>` : ''}${furniture}${labels}${hits}${bubbles}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET, areas) : ''}</svg>`;
   return { svg, width, height, key };
 }
 
 const HAWAII_EXTENT = [-160.6, 18.8, -154.7, 22.4];
 /** A framed mini-map of Hawaii (its own scale), since Hawaii is far from Latin America and too small to see at this zoom. */
-function renderHawaiiInset(features, counts, box) {
+function renderHawaiiInset(features, counts, box, areas) {
   const f = features.find((q) => q.properties.NAME_EN === 'Hawaii');
   if (!f) return '';
   const n = counts.get('Hawaii') || 0, k = classFor(n);
@@ -237,9 +264,30 @@ function renderHawaiiInset(features, counts, box) {
   const d = geoPath(proj)(f);
   const id = 'hi-clip';
   return `<g transform="translate(${box.x} ${box.y})"><rect class="sea inset-frame" width="${box.w}" height="${box.h}" rx="6"/>` +
-    `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` style="fill:${rampFor(featureRegion('Hawaii'))[k - 1]}"` : ''}${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
-    `<text x="8" y="14" class="lab sub inset-title">Hawaii</text>${n ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
-    `${n ? `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" aria-label="Hawaii, ${n} bag${n > 1 ? 's' : ''}"/>` : ''}</g>`;
+    `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` style="fill:${areas ? regionColor(featureRegion('Hawaii')) : rampFor(featureRegion('Hawaii'))[k - 1]}"` : ''}${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="US (Hawaii), ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
+    `<text x="8" y="14" class="lab inset-title">US (<tspan class="nc">Hawaii</tspan>)</text>${n ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
+    `${n ? `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" aria-label="US (Hawaii), ${n} bag${n > 1 ? 's' : ''}"/>` : ''}</g>`;
+}
+
+/** A five-pointed star, the map symbol for a country's capital. */
+const starPath = (x, y, r = 6.5) => 'M' + Array.from({ length: 10 }, (_, i) => { const a = (Math.PI * i) / 5 - Math.PI / 2, q = i % 2 ? r * 0.42 : r; return `${(x + q * Math.cos(a)).toFixed(1)} ${(y + q * Math.sin(a)).toFixed(1)}`; }).join('L') + 'Z';
+/** One country in relief for a place page: its growing areas, the place itself, and the capital (a star) to get your bearings. */
+export function renderPlaceMap(place, features, areas, width = 346) {
+  const [w, s, e, n] = place.extent, pts = extentPoints(place.extent), base = () => geoMercator().rotate([-(w + e) / 2, 0]);
+  const b = geoPath(base().fitWidth(1000, pts)).bounds(pts), height = Math.round((width * (b[1][1] - b[0][1])) / (b[1][0] - b[0][0]));
+  const proj = base().fitExtent([[0, 0], [width, height]], pts).clipExtent([[0, 0], [width, height]]), path = geoPath(proj), full = regionColor(featureRegion(place.country));
+  let land = '', spots = '', edges = '';
+  for (const f of features) {
+    const d = path(f), name = f.properties.NAME_EN, here = name === place.country;
+    if (!d) continue;
+    land += `<path class="land" d="${d}"${here ? ` style="fill:${mixHex(full, palette().land, 0.26)}"` : ''}/>`; edges += d;
+    const g = areas[name] && path({ type: 'MultiPolygon', coordinates: areas[name] });
+    if (g) spots += `<path class="grown" d="${g}"${here ? ` style="fill:${full};stroke:${full}"` : ''}/>`;
+  }
+  const [x, y] = proj(place.at), [cx, cy] = proj(place.capital.at);
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(place.mapLabel)}" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${land}${reliefImage(place.relief, proj)}${spots}<path class="edges" d="${edges}"/>` +
+    `<path class="pm-capital" d="${starPath(cx, cy)}"/><text class="lab out pm-cityname" x="${(cx - 10).toFixed(1)}" y="${(cy + 4).toFixed(1)}" text-anchor="end">${esc(place.capital.name)}</text>` +
+    `<circle class="pm-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7"/><text class="lab out pm-name" x="${(x + 13).toFixed(1)}" y="${(y + 5).toFixed(1)}">${esc(place.name)}</text></svg>`;
 }
 
 // ---------------------------------------------------------------- shops map

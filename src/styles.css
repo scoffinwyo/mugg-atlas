@@ -3,7 +3,7 @@
 :root {
   --bg: #24121a; --surface: #311b24; --ink: #fbe9e1; --muted: #c29da0; --sub: #e0c3bd; --line: #472a34;
   --accent: #bb4727; --accent-hi: #f08a63; --control-edge: #6b4652; --accent-ink: #fff7f2; --clay: #f08a63; --danger: #f08a63; --star-off: #5a3843;
-  --radius: 0px; --tab-h: 64px;
+  --radius: 18px; --r: 12px; --r-sm: 8px; --tab-h: 64px;
   --sans: "Figtree", -apple-system, system-ui, "Helvetica Neue", sans-serif;
   --serif: var(--sans); --mono: var(--sans);
   font-family: var(--sans);
@@ -412,7 +412,7 @@ button:active:not(:disabled), .btn:active, #tabs a:active, a.bag:active, .bagrow
 .grow-note { text-align: center; margin: 18px 0 4px; }
 
 /* =====================================================================
-   Field Journal layer. Square corners, ruled lines, serif words, typewriter labels.
+   Field Journal layer. Ruled lines, serif words, typewriter labels.
    Comes last so it settles every component above.
    ===================================================================== */
 body { font-family: var(--serif); font-size: 17px; line-height: 1.4; font-optical-sizing: auto; }
@@ -524,7 +524,6 @@ label.f > span, .lbl { margin-bottom: 4px; }
 .vcard h3, .mapcard h3 { font-size: 22px; }
 .vcard svg .axis, .vcard svg .val, .key-n, .tm-head, .tm-t, .tm-s, .pc-n, .pin-n { font-family: var(--mono); }
 .vcard svg .rowlab { font-family: var(--serif); font-size: 14px; }
-.seg-part, .lg-sw, .legend i { border-radius: 0 !important; }
 .advstrip { border-top: 1px solid var(--line); }
 .advstart { border-left: 0; }
 .advstrip b { font-family: var(--serif); }
@@ -602,7 +601,9 @@ label.f > span, .lbl { margin-bottom: 4px; }
    solid rules, terracotta for what is chosen or pressable. Comes last so it settles the rest.
    ===================================================================== */
 body { font-family: var(--sans); font-size: 17px; line-height: 1.4; }
-*, *::placeholder { font-style: normal !important; }
+/* italics are kept for one job: lines that explain something. Names, places, headings and data stay upright. */
+* { font-style: normal !important; }
+.hint, .about, p.vnote, .empty:not(.advdot), .pslot-text .hint, ::placeholder { font-style: italic !important; }
 h1 { font-size: 32px; font-weight: 800; letter-spacing: -.02em; }
 h2 { font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .kicker, .lbl, label.f > span, .f > .lbl, dt, .more > summary, .lg-head, .lg-item, .vlegend, .hero-legend, .legend, .credit, .stat span, .hero-cap,
@@ -653,3 +654,107 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-colo
 .latest .tag-sample { color: var(--accent-ink); }
 .hometabs button.on, .seg button.on, .segmented.hometabs button.on, .segmented.seg button.on { background: transparent; color: var(--ink); border-color: transparent; border-bottom-color: var(--accent-hi); }
 .topbar > a.btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+/* =====================================================================
+   Rounded corners, everywhere something has a corner. 18px for panels, photos and maps,
+   12px for controls, 8px for small pieces. Ruled lines and underline tabs have no corners to round.
+   ===================================================================== */
+button, .btn, .chip, .pill, .addback, .samebtn, .stamp, .segmented, .undo, .savebar.withundo .undo, .note, .form-err, .vtip, .advday, #toast { border-radius: var(--r); }
+.toast-undo, .segmented button, .btile, .noimg, .sheet .bagrow img, .sheet .bagrow .noimg, .rrow, .cpick-opt { border-radius: var(--r-sm); }
+.tag-sample { border-radius: 6px; }
+.rlist, .cpick-list, .shopcard, .latest, .pslot-empty, .pslot.hero .pslot-empty, .pslot-filled, .pslot-busy,
+.detail-photos img, .detail-photo, .shopart.wide, .bagart.wide, .mapcard svg, .mapframe svg { border-radius: var(--radius); }
+.cpick-list { overflow: hidden auto; }
+.latest img, .latest .shopart, .latest .bagart, .pslot-filled img { border-radius: var(--r-sm); }
+.sheet { border-radius: 24px 24px 0 0; }
+.seg-part, .lg-sw, .lg-ramp .lg-item .lg-sw, .legend i { border-radius: 4px; }
+.back, .linkbtn { border-radius: var(--r-sm); }
+.segmented { padding: 3px; gap: 3px; }
+.segmented button { border: 0; }
+/* fields are soft boxes: an underline alone has nothing to round */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea { border: 1px solid var(--control-edge); border-radius: var(--r); background-color: var(--surface); padding: 10px 14px; }
+select { padding-right: 34px; background-position: calc(100% - 19px) 52%, calc(100% - 14px) 52%; }
+input[type="color"] { padding: 4px; }
+/* the underline tabs keep their straight line */
+.hometabs, .seg { border-radius: 0; padding: 0; gap: 22px; }
+.hometabs button, .seg button, .hometabs button.on, .seg button.on, .zoomchips .chip, .zoomchips .chip.on { border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.hometabs button.on, .seg button.on, .segmented.hometabs button.on, .zoomchips .chip.on { background: transparent; border-bottom-color: var(--accent-hi); }
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--r-sm); }
+.stamp { border-radius: var(--r-sm); }
+.listtools { margin-top: 12px; }
+
+/* names of places that are not countries (Hawaii, Puerto Rico) are always italic */
+.nc, .lab.sub, .rowlab.sub, .tm-t.sub { font-style: italic !important; }
+/* the list under the map: a solid bar per region, its countries below, every count on the same right edge */
+.rpanels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; margin-top: 14px; }
+.rpanels.one { grid-template-columns: minmax(0, 1fr); }
+.rpanels > div { display: grid; gap: 16px; }
+.rpanel h3 { margin: 0 0 2px; min-height: 38px; padding: 6px 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--rc); color: var(--bg); border-radius: var(--r); font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+.rp-list { padding: 0 11px; }
+.rpanels.one .rp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+.rp-row { width: 100%; min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; font-size: 17px; font-weight: 400; color: var(--ink); }
+.rp-list .rp-row + .rp-row { border-top: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); }
+.rpanels.one .rp-list .rp-row:nth-child(2) { border-top: 0; }
+.rp-n, .rp-row b { flex: none; font-size: 15px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+/* the count is the Map page's heading: one line, one size */
+.maphead { font-size: 29px; }
+
+/* the coffee belt strip: one region per screen, swipe for the rest */
+.beltmap { position: relative; }
+.beltscroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sea); }
+.beltscroll::-webkit-scrollbar { display: none; }
+.beltinner { position: relative; }
+.beltinner svg { width: auto; max-width: none; border: 0; border-radius: 0; }
+.beltstop { position: absolute; top: 0; height: 100%; scroll-snap-align: start; pointer-events: none; }
+.belthint { position: absolute; top: 8px; right: 8px; min-height: 44px; padding: 4px 6px 4px 12px; gap: 8px; display: flex; align-items: center; border: 0; border-radius: var(--r); background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.2; text-align: left; transition: opacity .2s; }
+.belthint > span:first-child { width: 88px; font-style: italic !important; }
+.belthint-arrow { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+.belthint.gone { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .belthint-arrow { animation: beltpulse 1.6s ease-in-out infinite; }
+  .belthint-arrow svg { animation: beltnudge 1.6s ease-in-out infinite; }
+}
+@keyframes beltpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-hi) 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 11px transparent; } }
+@keyframes beltnudge { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(3px); } }
+.beltkey { position: absolute; left: 14px; bottom: calc(var(--notes, 76px) + 10px); margin: 0; display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--sub); pointer-events: none; }
+
+/* typical notes beside your own, under each region's stretch of the map; they swipe with it */
+.beltinner { padding-bottom: var(--notes, 76px); }
+.beltstop { display: flex; align-items: flex-start; top: calc(100% - var(--notes, 76px)); height: var(--notes, 76px); }
+.beltnotes { box-sizing: border-box; width: 100%; margin: 0; padding: 12px 14px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.beltnotes > div { display: block; padding: 0; border: 0; }
+.beltnotes dt { margin: 0 0 3px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.beltnotes dd { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--ink); }
+.beltinner > svg { border-bottom: 1px solid var(--line); }
+
+/* where coffee grows inside each country; brighter than the land, and in the region color where there are bags */
+.grown { fill: #9d7082; stroke: #9d7082; stroke-width: .9; stroke-linejoin: round; pointer-events: none; } /* the thin edge keeps small places like Kilimanjaro visible on a phone */
+.edges { fill: none; stroke: var(--edge); stroke-width: .8; stroke-linejoin: round; pointer-events: none; } /* country borders sit on top of the growing areas */
+.beltkey .lg-dot { background: #9d7082; }
+.mapcredit { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.mapcredit a, .about a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---- mountain relief and place pages ---- */
+.relief { pointer-events: none; }
+.placemap svg { display: block; width: 100%; height: auto; border-radius: var(--radius); }
+.pm-capital { fill: var(--ink); stroke: var(--halo); stroke-width: 2; stroke-linejoin: round; paint-order: stroke; } .pm-cityname { font-size: 12px; font-weight: 500; fill: var(--sub); }
+.pm-dot { fill: var(--accent); stroke: var(--accent-ink); stroke-width: 2.5; } .pm-name { font-size: 15px; font-weight: 700; }
+.placetext { margin: 16px 0; font-size: 16px; line-height: 1.45; color: var(--sub); }
+h2.placeh { margin: 26px 0 10px; font-size: 21px; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
+.placephotos { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -18px; padding: 0 18px; scroll-padding-left: 18px; scrollbar-width: none; }
+.placephotos::-webkit-scrollbar { display: none; }
+.placephotos figure { flex: 0 0 min(300px, 84%); margin: 0; scroll-snap-align: start; }
+.placephotos img { display: block; width: 100%; aspect-ratio: 5 / 4; object-fit: cover; border-radius: var(--radius); background: var(--surface); }
+.placephotos figcaption { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
+.placephotos b { font-size: 18px; } .placephotos span { font-size: 15px; line-height: 1.4; color: var(--sub); }
+.placephotos small { font-size: 13px; line-height: 1.4; color: var(--muted); } .placephotos small a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.placebags a { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.placebags b { font-size: 17px; font-weight: 600; } .placebags span { font-size: 15px; color: var(--muted); text-align: right; }
+.placelink { color: inherit; text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; gap: 4px; }
+.placebtn { margin-bottom: 10px; }
+/* Home stats: two by two */
+.stats2.four .stat:first-child { grid-column: auto; }
+.stats2.four .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+.stats2.four .stat:nth-child(2) { border-left: 1px solid var(--line); padding-left: 12px; }
+.stats2.four .stat:nth-child(3) { border-left: 0; padding-left: 6px; }

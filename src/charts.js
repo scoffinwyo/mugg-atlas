@@ -9,7 +9,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
-export const originLabel = (o) => (o === 'United States of America' ? 'USA' : o === 'United States (Hawaii)' ? 'Hawaii' : o === 'Democratic Republic of the Congo' ? 'DR Congo' : o);
+export const originLabel = (o) => (o === 'United States of America' ? 'USA' : o === 'United States (Hawaii)' || o === 'Hawaii' ? 'US (Hawaii)' : o === 'Democratic Republic of the Congo' ? 'DR Congo' : o);
 
 /** A bag's date: the one entered, otherwise its roast date when the bag has one. */
 export const bagDate = (b) => (b.date?.value ? b.date : /^\d{4}-\d{2}-\d{2}$/.test(b.roastDate || '') ? { value: b.roastDate, precision: 'day' } : b.date || { value: null, precision: 'unknown' });
@@ -21,6 +21,35 @@ export function inkOn(hex) { // white or near-black, whichever reads better on t
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return 1.05 / (L + 0.05) >= 3 ? '#ffffff' : '#241810';
+}
+
+/** Places the app lists beside countries that are not countries themselves. Their names are always set in italics. */
+const NOT_COUNTRIES = ['Hawaii', 'Åland', 'American Samoa', 'Anguilla', 'Aruba', 'Bermuda', 'British Indian Ocean Territory', 'British Virgin Islands', 'Cayman Islands', 'Curaçao', 'Falkland Islands',
+  'Faroe Islands', 'French Polynesia', 'Greenland', 'Guam', 'Guernsey', 'Hong Kong', 'Isle of Man', 'Jersey', 'Macau', 'Montserrat', 'New Caledonia', 'Norfolk Island', 'Northern Mariana Islands',
+  'Pitcairn Islands', 'Puerto Rico', 'Saint Barthélemy', 'Saint Helena', 'Saint Martin', 'Saint Pierre and Miquelon', 'Sint Maarten', 'Turks and Caicos Islands', 'United States Virgin Islands', 'Wallis and Futuna'];
+// the country each of them belongs to, so a count of countries is a count of countries
+const PARTS = { 'United States of America': ['Hawaii', 'US (Hawaii)', 'United States (Hawaii)', 'American Samoa', 'Guam', 'Northern Mariana Islands', 'Puerto Rico', 'United States Virgin Islands'],
+  'United Kingdom': ['Anguilla', 'Bermuda', 'British Indian Ocean Territory', 'British Virgin Islands', 'Cayman Islands', 'Falkland Islands', 'Guernsey', 'Isle of Man', 'Jersey', 'Montserrat', 'Pitcairn Islands', 'Saint Helena', 'Turks and Caicos Islands'],
+  France: ['French Polynesia', 'New Caledonia', 'Saint Barthélemy', 'Saint Martin', 'Saint Pierre and Miquelon', 'Wallis and Futuna'], Netherlands: ['Aruba', 'Curaçao', 'Sint Maarten'],
+  Denmark: ['Faroe Islands', 'Greenland'], Finland: ['Åland'], Australia: ['Norfolk Island'], "People's Republic of China": ['Hong Kong', 'Macau'] };
+const COUNTRY_OF = Object.fromEntries(Object.entries(PARTS).flatMap(([c, list]) => list.map((x) => [x, c])));
+/** How many countries a list of places covers: Hawaii is the US, Hong Kong is China. */
+export const countCountries = (names) => new Set(names.map((n) => COUNTRY_OF[n] || n)).size;
+/** Escaped SVG text with the part that is not a country in italics: US (Hawaii). */
+const svgPlace = (t) => esc(t).replace('(Hawaii)', '(<tspan class="nc">Hawaii</tspan>)');
+export const isNotCountry = (name) => NOT_COUNTRIES.includes(name);
+// a whole name only: the "Jersey" in "New Jersey" is left alone
+const NOT_COUNTRY_RE = new RegExp(`(^|, | and |· |\\(|in )(${NOT_COUNTRIES.join('|')})(?=$|,| and |\\)| ·)`, 'g');
+/** A place line as text and italic pieces: "Kona, Hawaii" → ["Kona, ", <i>Hawaii</i>]. */
+export function placeText(text) {
+  const out = []; let at = 0;
+  for (const m of String(text ?? '').matchAll(NOT_COUNTRY_RE)) {
+    const i = m.index + m[1].length, el = document.createElement('i');
+    el.className = 'nc'; el.textContent = m[2];
+    out.push(text.slice(at, i), el); at = i + m[2].length;
+  }
+  out.push(String(text ?? '').slice(at));
+  return out.filter((x) => x !== '');
 }
 
 const srTable = (caption, head, rows) => `<table class="vh-table"><caption>${esc(caption)}</caption><thead><tr>${head.map((x) => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -74,12 +103,8 @@ export function monthlyStack(bags, width, now = new Date()) {
     const parts = BUCKETS.filter((b) => m.by[b]);
     parts.forEach((b, k) => {
       const y0 = Y(acc), y1 = Y(acc + m.by[b]); acc += m.by[b];
-      const top = k === parts.length - 1;
       const h = Math.max(1, y0 - y1 - (k ? 2 : 0)), yy = y1; // 2px surface gap between stacked segments
-      const r = Math.min(4, h / 2);
-      g += top
-        ? `<path d="M${x},${yy + h}V${yy + r}Q${x},${yy} ${x + r},${yy}H${x + bw - r}Q${x + bw},${yy} ${x + bw},${yy + r}V${yy + h}Z" fill="${bucketColor(b)}"/>`
-        : `<rect x="${x}" y="${yy}" width="${bw}" height="${h}" fill="${bucketColor(b)}"/>`;
+      g += `<rect x="${x}" y="${yy}" width="${bw}" height="${h}" rx="${Math.min(4, h / 2)}" fill="${bucketColor(b)}"/>`;
     });
     if (m === peak) g += `<text class="val" x="${cx}" y="${Y(m.n) - 5}" text-anchor="middle">${m.n}</text>`;
     const showLabel = slot >= 26 || i % 2 === 0;
@@ -108,7 +133,7 @@ export function ratingStrip(bags, width, maxRows = 6) {
   rows.forEach(([o, list], i) => {
     const cy = T + rowH * (i + 0.5);
     const avg = list.reduce((s, b) => s + b.rating, 0) / list.length;
-    g += `<text class="rowlab${o === 'United States (Hawaii)' ? ' sub' : ''}" x="0" y="${cy + 4}">${esc(short(originLabel(o), 12))}</text>`;
+    g += `<text class="rowlab${isNotCountry(originLabel(o)) ? ' sub' : ''}" x="0" y="${cy + 4}">${svgPlace(short(originLabel(o), 12))}</text>`;
     g += `<line class="avg" x1="${X(avg)}" x2="${X(avg)}" y1="${cy - 18}" y2="${cy + 18}"/>`;
     const seen = {};
     list.forEach((b) => {
@@ -196,9 +221,9 @@ export function regionTreemap(bags, width, height, { noun = 'bag', unknown = 'Or
       tbl.push([g.name, name, k.list.length]);
       let label = '';
       const a = fit(name, lw);
-      if (a && lh >= 20) label += `<text class="tm-t" x="${(lx + 5).toFixed(1)}" y="${(ly + 14).toFixed(1)}" fill="${ink}">${esc(a)}</text>`;
+      if (a && lh >= 20) label += `<text class="tm-t${isNotCountry(name) ? ' sub' : ''}" x="${(lx + 5).toFixed(1)}" y="${(ly + 14).toFixed(1)}" fill="${ink}">${svgPlace(a)}</text>`;
       if (a && lh >= 38) label += `<text class="tm-s" x="${(lx + 5).toFixed(1)}" y="${(ly + 28).toFixed(1)}" fill="${ink}">${k.list.length}</text>`;
-      svg += `<g class="tm" tabindex="0" role="button" data-leaf="${leaves.length - 1}" data-tip="${esc(title)}" aria-label="${esc(title)}"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="4" fill="${fill}"/>${label}</g>`;
+      svg += `<g class="tm" tabindex="0" role="button" data-leaf="${leaves.length - 1}" data-tip="${esc(title)}" aria-label="${esc(title)}"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="8" fill="${fill}"/>${label}</g>`;
     });
   });
   const table = srTable(`${noun === 'bag' ? 'Bags' : 'Shops'} by region and country`, ['Region', 'Country', noun === 'bag' ? 'Bags' : 'Shops'], tbl);
@@ -230,13 +255,10 @@ export function flavorBars(bags, width, maxRows = 8) {
     const parts = kinds.filter((k) => r.c[k]);
     parts.forEach((k, pi) => {
       used.add(k);
-      const w = r.c[k] * scale, last = pi === parts.length - 1, gap = pi ? 2 : 0;
+      const w = r.c[k] * scale, gap = pi ? 2 : 0;
       const x0 = x + gap, w0 = Math.max(2, w - gap), c = regionColor(k);
       const tip = `${r.f} · ${k}: ${plural(r.c[k], 'bag')}`;
-      const rr = Math.min(4, w0 / 2);
-      g += last
-        ? `<path d="M${x0},${y}H${x0 + w0 - rr}Q${x0 + w0},${y} ${x0 + w0},${y + rr}V${y + barH - rr}Q${x0 + w0},${y + barH} ${x0 + w0 - rr},${y + barH}H${x0}Z" fill="${c}"/>`
-        : `<rect x="${x0}" y="${y}" width="${w0}" height="${barH}" fill="${c}"/>`;
+      g += `<rect x="${x0}" y="${y}" width="${w0}" height="${barH}" rx="${Math.min(4, w0 / 2)}" fill="${c}"/>`;
       g += `<rect class="hit" tabindex="0" x="${x}" y="${cy - rowH / 2}" width="${w}" height="${rowH}" data-tip="${esc(tip)}"/>`;
       x += w;
     });
@@ -257,9 +279,9 @@ function rankBars(rows, width, aria, caption, head) {
   const scale = (width - LW - R) / rows[0].n;
   let g = '';
   rows.forEach((r, i) => {
-    const cy = T + rowH * (i + 0.5), y = cy - barH / 2, w = Math.max(3, r.n * scale), rr = Math.min(4, w / 2);
-    g += `<text class="rowlab" x="0" y="${cy + 4}">${esc(fit(r.label, LW + 6) || short(r.label, 13))}</text>`;
-    g += `<path d="M${LW},${y}H${LW + w - rr}Q${LW + w},${y} ${LW + w},${y + rr}V${y + barH - rr}Q${LW + w},${y + barH} ${LW + w - rr},${y + barH}H${LW}Z" fill="${r.color}"/>`;
+    const cy = T + rowH * (i + 0.5), y = cy - barH / 2, w = Math.max(3, r.n * scale);
+    g += `<text class="rowlab${isNotCountry(r.label) ? ' sub' : ''}" x="0" y="${cy + 4}">${esc(fit(r.label, LW + 6) || short(r.label, 13))}</text>`;
+    g += `<rect x="${LW}" y="${y}" width="${w}" height="${barH}" rx="${Math.min(4, w / 2)}" fill="${r.color}"/>`;
     g += `<text class="val" x="${LW + w + 6}" y="${cy + 4}">${r.n}</text>`;
     g += `<rect class="hit" tabindex="0" x="0" y="${cy - rowH / 2}" width="${width}" height="${rowH}" data-tip="${esc(r.tip)}"/>`;
   });
@@ -304,7 +326,7 @@ export function visitsMonthly(shops, width, now = new Date()) {
   for (let v = 0; v <= yMax; v += step) g += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="axis" x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
   months.forEach((m, i) => {
     const cx = L + slot * (i + 0.5), x = cx - bw / 2;
-    if (m.n) { const y = Y(m.n), r = Math.min(4, bw / 2); g += `<path d="M${x},${Y(0)}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${Y(0)}Z" fill="${theme.dot}"/><text class="val" x="${cx}" y="${y - 5}" text-anchor="middle">${m.n}</text>`; }
+    if (m.n) { const y = Y(m.n), r = Math.min(4, bw / 2); g += `<rect x="${x}" y="${y}" width="${bw}" height="${Y(0) - y}" rx="${r}" fill="${theme.dot}"/><text class="val" x="${cx}" y="${y - 5}" text-anchor="middle">${m.n}</text>`; }
     if (slot >= 26 || i % 2 === 0) g += `<text class="axis" x="${cx}" y="${H - 6}" text-anchor="middle">${m.label}</text>`;
     g += `<rect class="hit" tabindex="0" x="${L + slot * i}" y="${T}" width="${slot}" height="${H - T - B}" data-tip="${esc(`${m.label} ${m.year}: ${plural(m.n, 'shop visit')}`)}"/>`;
   });

@@ -23,7 +23,7 @@ function fakeBag(label, color) {
   const c = document.createElement('canvas'); c.width = 600; c.height = 800;
   const g = c.getContext('2d');
   g.fillStyle = mixHex(color, '#f4efe6', 0.4); g.fillRect(0, 0, 600, 800);
-  g.fillStyle = mixHex(color, '#241810', 0.62); g.fillRect(70, 110, 460, 600);
+  g.fillStyle = mixHex(color, '#241810', 0.62); g.beginPath(); g.roundRect(70, 110, 460, 600, 36); g.fill();
   g.fillStyle = '#f4efe6'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center';
   g.fillText('SAMPLE', 300, 380); g.font = '32px sans-serif'; g.fillText(label.slice(0, 22), 300, 440);
   return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));

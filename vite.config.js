@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,webp,svg,webmanifest}'] },
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Mugg Coffee Atlas',
