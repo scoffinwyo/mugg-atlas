@@ -758,3 +758,56 @@ h2.placeh { margin: 26px 0 10px; font-size: 21px; font-weight: 800; letter-spaci
 .stats2.four .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
 .stats2.four .stat:nth-child(2) { border-left: 1px solid var(--line); padding-left: 12px; }
 .stats2.four .stat:nth-child(3) { border-left: 0; padding-left: 6px; }
+
+/* ---- a country zoomed in to its growing regions ---- */
+.countrymap svg { cursor: pointer; touch-action: manipulation; }
+.gr { cursor: pointer; outline: none; }
+.gr-dot { fill: var(--bg); stroke: var(--ink); stroke-width: 2; }
+.gr.has .gr-dot { fill: var(--accent); stroke: var(--accent-ink); }
+.gr-n { font-size: 13px; font-weight: 800; fill: var(--accent-ink); }
+.lab.gr-name { font-size: 13px; font-weight: 600; stroke-width: 3px; } .gr.has .gr-name { font-size: 14px; font-weight: 700; }
+.gr.sel .gr-dot, .gr:focus-visible .gr-dot { stroke: var(--clay); stroke-width: 3.5; } .gr.sel .gr-name { fill: var(--clay); }
+.picked .grown.own:not(.sel) { opacity: .35; } .picked .gr:not(.sel) { opacity: .75; }
+.regiongroup .bagrow { display: flex; gap: 12px; align-items: center; text-decoration: none; color: inherit; padding: 10px 0; border-top: 1px solid var(--line); }
+.regiongroup .bagrow img, .regiongroup .bagrow > :first-child:not(.grow) { width: 52px; height: 68px; flex: none; object-fit: cover; border-radius: var(--r-sm); }
+.regionlist > .hint { margin-top: 18px; }
+.altrow { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; width: 100%; min-height: 52px; padding: 9px 0; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; color: var(--ink); font: inherit; text-align: left; align-content: center; }
+.altname { font-weight: 600; font-size: 15px; } .altnum { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--sub); text-align: right; }
+.alttrack { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 4px; background: var(--surface); }
+.alttrack i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.altrow.sel .altname, .altrow.sel .altnum { color: var(--clay); font-weight: 700; }
+h3.canh { margin: 22px 0 0; font-size: 17px; font-weight: 700; color: var(--ink); } .canh + .placetext { margin: 6px 0 12px; } .canh + .bagrow { margin-top: 10px; } .canh + .hint { margin-top: 8px; }
+.countrymap { scroll-margin-top: 12px; }
+.mapwrap { position: relative; } .wholebtn { position: absolute; top: 10px; right: 10px; min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; font-weight: 700; color: var(--ink); background: var(--bg); border: 1px solid var(--control-edge); border-radius: var(--r-sm); } .wholebtn[hidden] { display: none; }
+.station rect { fill: var(--ink); stroke: var(--bg); stroke-width: 1.5; } .station.has rect { fill: var(--accent-hi); }
+.lab.st-name { font-size: 13px; font-weight: 600; stroke-width: 3px; }
+.stationlist { list-style: none; margin: 8px 0 0; padding: 0; } .stationlist li { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.stwhere { grid-column: 1 / -1; font-size: 14px; line-height: 1.4; color: var(--muted); } .stown { margin-left: 8px; font-size: 13px; font-weight: 700; color: var(--accent-hi); }
+.countrymap svg.close .grown { opacity: .55; } .countrymap svg.close .grown.own.sel { opacity: .7; }
+.versus { display: block; margin-top: 5px; font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
+.altstrip { display: block; margin: 10px 0 2px; } .altstrip .ticks { display: block; position: relative; height: 26px; } .altstrip i { position: absolute; bottom: 0; width: 1.5px; height: 14px; margin-left: -.75px; background: var(--muted); opacity: .5; } .altstrip b { position: absolute; bottom: 0; width: 6px; height: 26px; margin-left: -3px; border-radius: 3px; box-shadow: 0 0 0 2px var(--bg); }
+.altstrip .ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.monthbars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; align-items: end; margin: 10px 0 2px; font-size: 12px; color: var(--muted); text-align: center; } .monthbars span { display: block; } .monthbars i { display: block; margin-bottom: 4px; min-height: 2px; border-radius: 3px; background: var(--control-edge); }
+.alttrack b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+.apart { margin: 8px 0 0; padding-left: 20px; font-size: 16px; line-height: 1.45; } .apart li { margin: 6px 0; } .apart li::marker { color: var(--accent-hi); }
+.canh + .ledger { margin-top: 10px; } .altchart > .hint { margin: 0 0 12px; }
+.regiongroup .placefacts dd { display: block; } .regiongroup .placefacts dd .versus { font-style: italic; margin-top: 4px; }
+.regiongroup .placefacts dd .altstrip, .regiongroup .placefacts dd .monthbars { width: 100%; }
+.versus, .stwhere i { font-style: italic !important; }
+
+/* ---- the main map: a tall strip, named regions and a pin for every bag ---- */
+.beltmap { margin: 0 -10px; } .beltscroll { scroll-snap-type: none; } .beltinner { padding-bottom: 0; } .beltinner > svg { border-bottom: 0; }
+.beltinner svg { cursor: pointer; } .beltnotes { padding: 14px 0 6px; }
+.bagpin { cursor: pointer; outline: none; } .bagpin path { fill: var(--accent); stroke: var(--accent-ink); stroke-width: 1.6; stroke-linejoin: round; }
+.bagpin text { font-size: 13px; font-weight: 800; fill: var(--accent-ink); pointer-events: none; } .bagpin .eye { fill: var(--accent-ink); }
+.bagpin.loose path { fill: var(--bg); stroke: var(--accent-hi); stroke-width: 2; } .bagpin.loose text { fill: var(--accent-hi); } .bagpin.loose .eye { fill: var(--accent-hi); }
+.bagpin:focus-visible path { stroke: var(--clay); stroke-width: 3.5; }
+.lab.bl-country { font-size: 14px; font-weight: 700; stroke-width: 3.5px; } .bl-region text.lab { font-size: 12.5px; font-weight: 500; fill: var(--sub); stroke-width: 3px; }
+.bl-region circle { fill: var(--sub); stroke: var(--bg); stroke-width: 1; } .bl-region.own text.lab { fill: var(--ink); font-weight: 700; } .bl-region:focus-visible text.lab, [data-country]:focus-visible .bl-country { fill: var(--clay); }
+.pinkey { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; font-size: 14px; color: var(--sub); } .pinkey li { display: flex; align-items: center; gap: 7px; }
+.pinkey svg.bagpin { width: 14px; height: 18px; border: 0; border-radius: 0; overflow: visible; } .pinkey i { width: 12px; height: 12px; border-radius: 4px; background: #9d7082; }
+.pinhead { margin: 0; font-size: 21px; line-height: 1.25; text-transform: none; letter-spacing: 0; color: var(--ink); } .pinroaster { font-size: 14px; color: var(--muted); } .pinwhere { font-size: 14px; color: var(--sub); }
+.unpinned { margin-top: 26px; }
+.beltscroll.zoomed { overflow-y: auto; } .beltscroll { touch-action: pan-x pan-y; box-sizing: border-box; }
+.zoombtns { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; border: 1px solid var(--control-edge); border-radius: 14px; overflow: hidden; background: var(--bg); }
+.zoombtns button { width: 46px; min-height: 46px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 25px; font-weight: 500; line-height: 1; } .zoombtns button + button { border-top: 1px solid var(--line); } .zoombtns button:disabled { color: var(--muted); opacity: .5; }

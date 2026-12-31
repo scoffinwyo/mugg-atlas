@@ -1,5 +1,7 @@
 // One world map (Natural Earth projection) showing the coffee belt. Pure functions: data in, SVG string out.
 import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
+import { GROW, growExtent } from './growregions.js';
+import { groupPins, placeHeads, drawPins, pinOf } from './pins.js';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
 import { regionOf, regionColor, inkOn, isNotCountry } from './charts.js';
 import { palette, isDark } from './theme.js';
@@ -11,7 +13,7 @@ export const SPAM = { source: 'https://doi.org/10.7910/DVN/SWPENT', license: 'ht
 export const ELEV = { source: 'https://doi.org/10.25921/fd45-gt74', citation: 'NOAA National Centers for Environmental Information, 2022, “ETOPO 2022 15 Arc-Second Global Relief Model”' };
 const TROPIC = 23.4366;
 /** Mountain shading (a see-through picture in Mercator) placed by its own corners [west, south, east, north], so it fits any screen width. */
-function reliefImage({ src, bounds: [w, s, e, n] }, proj) {
+export function reliefImage({ src, bounds: [w, s, e, n] }, proj) {
   const [x0, y0] = proj([w, n]), [x1, y1] = proj([e, s]);
   return `<image class="relief" href="${src}" x="${x0.toFixed(2)}" y="${y0.toFixed(2)}" width="${(x1 - x0).toFixed(2)}" height="${(y1 - y0).toFixed(2)}" preserveAspectRatio="none"/>`;
 }
@@ -35,17 +37,14 @@ export const VIEWS = [
     projLabel: 'Mercator', make: () => geoMercator().rotate([-112, 0]), centerLon: 112 }
 ];
 
-// The coffee belt as one long strip, about as tall as the tropics. A screen shows one region (88 degrees of longitude); the rest is a swipe away.
-export const BELT = { id: 'belt', title: 'The Coffee Belt', extent: [-118, -28, 158, 28], hawaiiInset: true, projLabel: 'Mercator', make: () => geoMercator().rotate([-20, 0]), centerLon: 20 };
-export const BELT_SPAN = 88;
+// The coffee belt as one long strip, about as tall as the tropics (drawn in belt.js). `west` is where each region's stretch opens; the rest is a swipe away.
+export const BELT = { id: 'belt', title: 'The Coffee Belt', extent: [-118, -24.5, 158, 26], hawaiiInset: true, projLabel: 'Mercator', make: () => geoMercator().rotate([-20, 0]), centerLon: 20 };
 // typical: broad tendencies that roasters' and reviewers' guides agree on, not a rule for any one bag
 export const BELT_STOPS = [
-  { id: 'americas', west: -118, typical: ['Chocolate', 'nuts', 'caramel', 'citrus'] },
-  { id: 'africa', west: -20, typical: ['Berries', 'citrus', 'florals', 'dried fruit'] },
-  { id: 'asia', west: 70, typical: ['Earth', 'herbs', 'cedar', 'dark chocolate'] }
+  { id: 'americas', west: -99.5, typical: ['Chocolate', 'nuts', 'caramel', 'citrus'] },
+  { id: 'africa', west: 17, typical: ['Berries', 'citrus', 'florals', 'dried fruit'] },
+  { id: 'asia', west: 94, typical: ['Earth', 'herbs', 'cedar', 'dark chocolate'] }
 ].map((s) => { const v = VIEWS.find((x) => x.id === s.id); return { ...s, chip: v.chip, region: v.region }; });
-export const beltWidth = (screen) => Math.round((screen * (BELT.extent[2] - BELT.extent[0])) / BELT_SPAN);
-export const beltX = (lon, width) => ((lon - BELT.extent[0]) / (BELT.extent[2] - BELT.extent[0])) * width;
 
 // Sequential classes, ColorBrewer logic: light = few bags, dark = many. Colours live in CSS (.k0..k4).
 export const classFor = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4);
@@ -54,7 +53,7 @@ export const LEGEND = [['1', 1], ['2 to 3', 2], ['4 to 6', 3], ['7 or more', 4]]
 // Every map uses the region colors from the Home charts. A country is shaded in its own region's color in four steps
 // that read apart: two sunk toward the land, the region color itself, then one past it for the most bags
 // (deeper ink on light paper, a pale tint on the dark map).
-const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('');
+export const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('');
 export const rampFor = (region) => {
   const c = regionColor(region), p = palette();
   return isDark() ? [mixHex(c, p.land, 0.5), mixHex(c, p.land, 0.75), c, mixHex(c, '#f8f1e6', 0.55)]
@@ -84,7 +83,7 @@ export function prepareFeatures(features) {
   return out;
 }
 
-function extentPoints([w, s, e, n]) {
+export function extentPoints([w, s, e, n]) {
   const pts = [], steps = 12;
   for (let i = 0; i <= steps; i++) {
     const x = w + ((e - w) * i) / steps, y = s + ((n - s) * i) / steps;
@@ -93,12 +92,12 @@ function extentPoints([w, s, e, n]) {
   return { type: 'MultiPoint', coordinates: pts };
 }
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Places that are not countries (set in italics on the map so they read as a different kind of thing).
-const shortName = (n) => ({ 'Democratic Republic of the Congo': 'DR Congo', "People's Republic of China": 'China', 'Republic of the Congo': 'Congo' }[n] || n);
+export const shortName = (n) => ({ 'Democratic Republic of the Congo': 'DR Congo', "People's Republic of China": 'China', 'Republic of the Congo': 'Congo' }[n] || n);
 
 // Visual centre: centroid of the feature's largest polygon, so islands don't drag the label off.
-function labelPoint(feature, path) {
+export function labelPoint(feature, path) {
   const g = feature.geometry;
   if (g.type === 'Polygon') return path.centroid(feature);
   let best = null, bestA = -1;
@@ -113,7 +112,7 @@ function labelPoint(feature, path) {
 // Proportional circles: area is proportional to bags, so radius goes with the square root.
 export const circleRadius = (n, maxN, width) => Math.max(4, Math.min(22, width * 0.047) * Math.sqrt(n / maxN));
 /** counts: Map<Natural Earth name, bags>. Returns { svg, width, height }. */
-export function renderMap(view, features, counts, width = 360, maxHeight = 600, areas = null, relief = null) {
+export function renderMap(view, features, counts, width = 360, maxHeight = 600, areas = null, relief = null, bagSpots = null) {
   const WORLD = view.id === 'world';
   const pts = extentPoints(view.extent);
   const aspect = (() => {
@@ -158,7 +157,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600, 
     // Where the data has none (Hawaii, Panama) the whole shape is colored, as before.
     const grown = areas?.[name], full = n && areas ? regionColor(featureRegion(name)) : null;
     const fill = n ? (areas ? (grown ? mixHex(full, palette().land, 0.26) : full) : rampFor(featureRegion(name))[k - 1]) : null;
-    const el = `<path d="${d}" class="land k${k}${grow && !grown ? ' grow' : ''}"${fill ? ` style="fill:${fill}"` : ''}${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : ''}/>`;
+    const el = `<path d="${d}" class="land k${k}${grow && !grown ? ' grow' : ''}"${fill ? ` style="fill:${fill}"` : ''}${n ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, ${n} bag${n > 1 ? 's' : ''}"` : areas && GROW[name] ? ` data-country="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}, growing regions"` : ''}/>`;
     const spots = grown ? `<path class="grown" d="${path({ type: 'MultiPolygon', coordinates: grown }) || ''}"${full ? ` style="fill:${full};stroke:${full}"` : ''}/>` : '';
     if (n) bagPaths += el; else paths += el;
     spotPaths += spots;
@@ -204,10 +203,18 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600, 
 
   const textW = (t, n) => t.length * 6.6 + String(n).length * 8 + 8;
   const items = withBags.map(([f, n, k, fill]) => {
-    const [x, y] = labelPoint(f, path);
+    // when his bags name their regions, the label points at the region with the most of them, not the middle of the country
+    const own = bagSpots?.get(f.properties.NAME_EN), [x, y] = own ? proj(own[0]) : labelPoint(f, path);
     return { f, n, k, fill, name: shortName(f.properties.NAME_EN), x, y, area: path.area(f) };
   }).filter((it) => isFinite(it.x) && it.x > -30 && it.x < width + 30 && it.y > -30 && it.y < height + 30).sort((a, b) => b.area - a.area);
 
+  // a dot in each growing region he has bags from
+  let regionDots = '';
+  for (const list of bagSpots?.values() || []) for (const at of list) {
+    const [x, y] = proj(at);
+    placed.push({ x0: x - 3, x1: x + 3, y0: y - 3, y1: y + 3 });
+    regionDots += `<circle class="leader-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.8"/>`;
+  }
   const angles = [[1, 0], [-1, 0], [1, -0.7], [1, 0.7], [-1, -0.7], [-1, 0.7], [0, -1], [0, 1]];
   const cands = (it, w, centre) => {
     const out = [];
@@ -250,13 +257,13 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600, 
     labels += `<text x="${pick.cx.toFixed(1)}" y="${pick.ty.toFixed(1)}"${pick.leader || !it.fill || areas ? '' : ` style="fill:${inkOn(it.fill)}"`} class="lab ${pick.leader || areas ? 'out' : 't' + k}${isNotCountry(it.f.properties.NAME_EN) ? ' sub' : ''}" text-anchor="${pick.anchor}">${text}</text>`;
   }
 
-  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${relief ? reliefImage(relief, proj) : ''}${spotPaths}${edges ? `<path class="edges" d="${edges}"/>` : ''}${furniture}${labels}${hits}${bubbles}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET, areas) : ''}</svg>`;
+  const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${belt}${paths}${fades}${bagPaths}${relief ? reliefImage(relief, proj) : ''}${spotPaths}${edges ? `<path class="edges" d="${edges}"/>` : ''}${furniture}${regionDots}${labels}${hits}${bubbles}${view.hawaiiInset ? renderHawaiiInset(features, counts, INSET, areas) : ''}</svg>`;
   return { svg, width, height, key };
 }
 
 const HAWAII_EXTENT = [-160.6, 18.8, -154.7, 22.4];
 /** A framed mini-map of Hawaii (its own scale), since Hawaii is far from Latin America and too small to see at this zoom. */
-function renderHawaiiInset(features, counts, box, areas) {
+export function renderHawaiiInset(features, counts, box, areas) {
   const f = features.find((q) => q.properties.NAME_EN === 'Hawaii');
   if (!f) return '';
   const n = counts.get('Hawaii') || 0, k = classFor(n);
@@ -266,7 +273,72 @@ function renderHawaiiInset(features, counts, box, areas) {
   return `<g transform="translate(${box.x} ${box.y})"><rect class="sea inset-frame" width="${box.w}" height="${box.h}" rx="6"/>` +
     `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` style="fill:${areas ? regionColor(featureRegion('Hawaii')) : rampFor(featureRegion('Hawaii'))[k - 1]}"` : ''}${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="US (Hawaii), ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
     `<text x="8" y="14" class="lab inset-title">US (<tspan class="nc">Hawaii</tspan>)</text>${n ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
-    `${n ? `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" aria-label="US (Hawaii), ${n} bag${n > 1 ? 's' : ''}"/>` : ''}</g>`;
+    `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" tabindex="0" aria-label="US (Hawaii), ${n} bag${n === 1 ? '' : 's'}"/></g>`;
+}
+
+/** One country zoomed in to its growing regions. Each region is a labeled target; the number is his bags from there. */
+export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 346, pick = null, stations = [], bags = []) {
+  const drawn = stations.filter((q) => q.at), chosen = g.regions.find((r) => r.id === pick), whole = growExtent(g);
+  const [w, s, e, n] = growExtent(g, chosen ? [chosen.at, ...drawn.map((q) => q.at)] : null), pts = extentPoints([w, s, e, n]), base = () => geoMercator().rotate([-(w + e) / 2, 0]);
+  const b = geoPath(base().fitWidth(1000, pts)).bounds(pts), height = Math.round((width * (b[1][1] - b[0][1])) / (b[1][0] - b[0][0]));
+  const proj = base().fitExtent([[0, 0], [width, height]], pts).clipExtent([[0, 0], [width, height]]), path = geoPath(proj), full = regionColor(featureRegion(g.country));
+  const at = g.regions.map((r) => ({ ...r, n: counts.get(r.id) || 0, xy: proj(r.at) })).filter((r) => r.xy && r.xy[0] > 6 && r.xy[0] < width - 6 && r.xy[1] > 6 && r.xy[1] < height - 6);
+  const nearest = ([x, y]) => at.reduce((m, r) => { const d = Math.hypot(r.xy[0] - x, r.xy[1] - y); return d < m.d ? { r, d } : m; }, { d: Infinity });
+  let land = '', spots = '', edges = '', clips = '';
+  for (const f of features) {
+    const d = path(f), name = f.properties.NAME_EN, here = name === g.country;
+    if (!d) continue;
+    const own = areas[name] ? `gc${clips.length}` : ''; // growing areas come in coarse blocks, so each country's are cut off at its border and shore
+    if (own) { clips += `<clipPath id="${own}"><path d="${d}"/></clipPath>`; spots += `<g clip-path="url(#${own})">`; }
+    land += `<path class="land" d="${d}"${here ? ` style="fill:${mixHex(full, palette().land, 0.26)}"` : ''}/>`; edges += d;
+    for (const poly of areas[name] || []) {
+      const shape = { type: 'Polygon', coordinates: poly }, q = path(shape);
+      if (q) spots += here ? `<path class="grown own" data-near="${nearest(path.centroid(shape)).r.id}" d="${q}" style="fill:${full};stroke:${full}"/>` : `<path class="grown" d="${q}"/>`;
+    }
+    if (own) spots += '</g>';
+  }
+  // names: bags first, each on the first side with room
+  const PIN = 11, pins = placeHeads(groupPins(bags, proj, 9).filter((p) => p.x > 4 && p.x < width - 4 && p.y > 4 && p.y < height - 4), width, height, PIN);
+  const placed = at.map((r) => { const q = 5; return { id: r.id, x0: r.xy[0] - q, x1: r.xy[0] + q, y0: r.xy[1] - q, y1: r.xy[1] + q }; });
+  for (const p of pins) { placed.push({ x0: p.hx - 13, x1: p.hx + 13, y0: p.hy - 13, y1: p.hy + 13 }); for (const t of [0.35, 0.7, 1]) { const x = p.hx + (p.x - p.hx) * t, y = p.hy + (p.y - p.hy) * t; placed.push({ pin: 1, x0: x - 4, x1: x + 4, y0: y - 4, y1: y + 4 }); } }
+  const free = (x, id) => x.x0 >= 4 && x.x1 <= width - 4 && x.y0 >= 4 && x.y1 <= height - 4 && !placed.some((p) => p.id !== id && x.x0 < p.x1 && x.x1 > p.x0 && x.y0 < p.y1 && x.y1 > p.y0);
+  const put = (id, [x, y], text, size, gap) => {
+    const tw = text.length * size * 0.57 + 3, hh = size * 0.62;
+    for (const far of [0, 9, 20, 34, 50, 66]) for (const [ax, ay] of [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -0.8], [1, 0.8], [-1, -0.8], [-1, 0.8]]) {
+      const r = gap + far, px = x + ax * r, py = y + ay * (ax ? r : r + hh - 2), x0 = ax > 0 ? px : ax < 0 ? px - tw : px - tw / 2, box = { x0, x1: x0 + tw, y0: py - hh, y1: py + hh };
+      if (!free(box, id)) continue;
+      placed.push(box);
+      return { x: px, y: py, anchor: ax > 0 ? 'start' : ax < 0 ? 'end' : 'middle', far };
+    }
+    return null;
+  };
+  const fix = (v) => v.toFixed(1);
+  let marks = '', squares = '';
+  const star = g.capital && proj(g.capital.at), starIn = star && star[0] > 8 && star[0] < width - 8 && star[1] > 8 && star[1] < height - 8;
+  if (starIn) placed.push({ id: 'capital', x0: star[0] - 7, x1: star[0] + 7, y0: star[1] - 7, y1: star[1] + 7 });
+  // stations: squares, one label for any that share a spot
+  const spotsAt = [];
+  for (const q of chosen ? drawn : []) { const xy = proj(q.at), near = spotsAt.find((o) => Math.hypot(o.xy[0] - xy[0], o.xy[1] - xy[1]) < 9); if (near) near.list.push(q); else spotsAt.push({ xy, list: [q] }); }
+  for (const [i, o] of spotsAt.entries()) placed.push({ id: `s${i}`, x0: o.xy[0] - 7, x1: o.xy[0] + 7, y0: o.xy[1] - 7, y1: o.xy[1] + 7 });
+  for (const [i, o] of spotsAt.entries()) {
+    const [x, y] = o.xy, name = o.list.map((q) => q.name).join(', '), t = put(`s${i}`, o.xy, name, 13, 10);
+    squares += `<g class="station${o.list.some((q) => q.mine) ? ' has' : ''}">${t?.far ? `<line class="leader" x1="${fix(x)}" y1="${fix(y)}" x2="${fix(t.x)}" y2="${fix(t.y)}"/>` : ''}<rect x="${fix(x - 5)}" y="${fix(y - 5)}" width="10" height="10" rx="2"/>${t ? `<text class="lab out st-name" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(name)}</text>` : ''}</g>`;
+  }
+  for (const r of [...at].sort((p, q) => (q.id === pick) - (p.id === pick) || q.n - p.n)) {
+    const [x, y] = r.xy, t = put(r.id, r.xy, r.name, r.n ? 14 : 13, 8);
+    marks += `<g class="gr${r.n ? ' has' : ''}" data-region="${r.id}" tabindex="0" role="button" aria-pressed="false" aria-label="${esc(r.name)}, ${r.n ? `${r.n} bag${r.n > 1 ? 's' : ''}` : 'no bags yet'}">` +
+      (t?.far ? `<line class="leader" x1="${fix(x)}" y1="${fix(y)}" x2="${fix(t.x)}" y2="${fix(t.y)}"/>` : '') +
+      (r.id === pick && spotsAt.length ? '' : `<circle class="gr-dot" cx="${fix(x)}" cy="${fix(y)}" r="4"/>`) +
+      (t ? `<text class="lab out gr-name" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(r.name)}</text>` : '') + '</g>';
+  }
+  let cap = '';
+  const c = star;
+  if (starIn) {
+    const t = put('capital', c, g.capital.name, 12, 10);
+    cap = `<path class="pm-capital" d="${starPath(...c)}"/>${t ? `<text class="lab out pm-cityname" x="${fix(t.x)}" y="${fix(t.y + 4)}" text-anchor="${t.anchor}">${esc(g.capital.name)}</text>` : ''}`;
+  }
+  const svg = `<svg viewBox="0 0 ${width} ${height}" class="${chosen ? 'close' : ''}" role="group" aria-label="${esc(shortName(g.country))}, growing regions" xmlns="http://www.w3.org/2000/svg"><defs>${clips}</defs><rect class="sea" width="${width}" height="${height}"/>${land}${reliefImage({ src: reliefSrc, bounds: whole }, proj)}${spots}<path class="edges" d="${edges}"/>${cap}${marks}${squares}${drawPins(pins, PIN, (p) => `${p.bags.length} bag${p.bags.length > 1 ? 's' : ''} from ${esc(pinOf(p.bags[0]).where)}`)}</svg>`;
+  return { svg, pins, unnamed: (marks.match(/class="gr[ "]/g) || []).length - (marks.match(/gr-name/g) || []).length, nearest: (x, y) => { const m = nearest([x, y]); return m.d < 48 ? m.r.id : null; } };
 }
 
 /** A five-pointed star, the map symbol for a country's capital. */

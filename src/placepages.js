@@ -1,5 +1,6 @@
 // Places with their own page: what grows there, how high, and photos to swipe through. Every photo is openly licensed and credited.
-// A bag links to a page when it comes from that one country and its region or name mentions the place.
+// The id is the growing region's id in growregions.js, which decides which bags belong to it.
+import { regionOfBag } from './growregions.js';
 import relief from './place-photos/ethiopia-relief.webp';
 import picking from './place-photos/picking.webp';
 import drying from './place-photos/drying.webp';
@@ -10,7 +11,7 @@ const commons = (f) => `https://commons.wikimedia.org/wiki/File:${f}`;
 const BY_SA_4 = ['CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'], BY_SA_2 = ['CC BY-SA 2.0', 'https://creativecommons.org/licenses/by-sa/2.0/'];
 
 export const PLACES = [{
-  id: 'yirgacheffe', name: 'Yirgacheffe', within: 'Gedeo Zone, Ethiopia', country: 'Ethiopia', match: /yirga\s?ch|irgach|gedeo/i,
+  id: 'yirgacheffe', name: 'Yirgacheffe', within: 'Gedeo Zone, Ethiopia', country: 'Ethiopia',
   at: [38.2, 6.16], capital: { name: 'Addis Ababa', at: [38.75, 9.02] }, extent: [32.5, 3, 48.5, 15.2], relief: { src: relief, bounds: [32.5, 3, 48.5, 15.2] },
   mapLabel: 'Relief map of Ethiopia. Yirgacheffe is in the southern highlands.',
   // UNESCO World Heritage list, no. 1641; harvest from importers' sheets; coffee heights are the middle 80% of the growing areas on the map
@@ -30,4 +31,4 @@ export const PLACES = [{
 }];
 
 /** The page for the place a bag comes from, if there is one. Blends have no single place. */
-export const placeOf = (b) => (b.origins?.length === 1 ? PLACES.find((p) => p.country === b.origins[0] && p.match.test(`${b.region || ''} ${b.name || ''}`)) || null : null);
+export const placeOf = (b) => PLACES.find((p) => regionOfBag(b, p.country)?.id === p.id) || null;
