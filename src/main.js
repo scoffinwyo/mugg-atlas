@@ -6,13 +6,15 @@ import { searchCountries, canonicalCountry } from './countries.js';
 import { shrinkPhoto, urlFor, photoDate, installImageRepair } from './photos.js';
 installImageRepair();
 import { ONYX_2026, dayDate, todaySlot, isActive, parseLineup, average } from './advent.js';
+import { today as localToday } from './day.js';
 import { exportBackup, importBackup } from './backup.js';
 import { placeText, countCountries, processMix, monthlyStack, ratingStrip, flavorBars, processLegend, originLabel, regionTreemap, bagDate, shopCountryBars, shopCountryLegend, drinkBars, visitsMonthly, drinkOf, REGION_COLORS, regionColor, regionOf, applyScheme } from './charts.js';
 import { onSchemeChange } from './theme.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { shopArt } from './shopart.js';
 import { bagArt } from './bagart.js';
-import { VIEWS, SHOP_VIEWS, BELT_STOPS, featureRegion, CREDIT, SPAM, ELEV, OSM_ATTRIBUTION, neName, renderMap, renderCountryMap, renderPlaceMap, renderShopsMap, prepareFeatures } from './map.js';
+import { VIEWS, SHOP_VIEWS, BELT_STOPS, featureRegion, CREDIT, SPAM, ELEV, OSM_ATTRIBUTION, neName, renderMap, renderCountryMap, renderShopsMap, prepareFeatures } from './map.js';
+import { mountainChart, harvestWheel } from './peekcharts.js';
 import { PLACES, placeOf } from './placepages.js';
 import { GROW } from './growregions.js';
 import { renderBelt, beltAt, beltLon } from './belt.js';
@@ -99,7 +101,13 @@ function formHistory(take, same, carried) {
 }
 const undoButton = (hist, apply) => h('button', { type: 'button', class: 'undo', 'aria-label': 'Undo the last change', onClick: () => { const s = hist.back(); if (!s) return toast('Nothing to undo'); apply(s); } }, 'Undo');
 const go = (hash) => { location.hash = hash; };
-const stars = (n) => h('span', { class: 'stars-static', 'aria-label': n ? `${n} of 5` : 'Not rated' }, n ? '★'.repeat(n) : '', n ? h('i', {}, '★'.repeat(5 - n)) : h('i', {}, '☆☆☆☆☆'));
+const stars = (n) => (n ? h('span', { class: 'stars-static', role: 'img', 'aria-label': `${n} of 5` }, '★'.repeat(n), h('i', {}, '★'.repeat(5 - n))) : null); // nothing at all until it is rated
+/** Search: every word typed must appear somewhere in the entry. Accents and curly quotes don't matter, so "narino" finds Nariño. */
+const fold = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').replace(/[’‘ʻ']/g, '').toLowerCase();
+const matches = (fields, q) => { const text = fold(fields.flat().filter(Boolean).join(' ')); return fold(q).split(/\s+/).every((w) => text.includes(w)); };
+const bagWords = (b) => { const p = pinOf(b); return [b.roaster, b.name, b.region, p?.region && GROW[p.country].regions.find((r) => r.id === p.region)?.name, b.origins, (b.origins || []).map(originLabel), b.process, b.producer, b.variety, b.flavors, b.boughtAt, b.notes]; };
+/** The message for a search that finds nothing, with a way back to the whole list. */
+const noMatches = (q, clear) => h('div', { class: 'empty' }, h('p', {}, `Nothing matches “${q.trim()}”.`), h('button', { type: 'button', class: 'btn', onClick: () => { const box = view.querySelector('input[type="search"]'); box.value = ''; clear(); box.focus(); } }, 'Clear Search'));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function fmtDate(d) {
   if (!d || !d.value || d.precision === 'unknown') return 'Date unknown';
@@ -314,9 +322,10 @@ function pinSheet(p, more) {
       h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), b.roaster && b.name ? h('div', { class: 'pinroaster' }, b.roaster) : null, one ? null : h('div', { class: 'pinwhere' }, pinOf(b).where), stars(b.rating)))));
   openSheet(scrim, sheet, close);
 }
-/** What the pins and dots mean. */
-const pinKey = (main) => { const d = h('ul', { class: 'pinkey' }); const pin = (loose) => `<svg viewBox="0 0 16 20" width="14" height="18" aria-hidden="true" class="bagpin${loose ? ' loose' : ''}"><path d="M8 19L2.3 11A6.6 6.6 0 1 1 13.7 11Z"/></svg>`;
-  d.innerHTML = `<li>${pin()}Farm, Station or Town</li><li>${pin(true)}Region Only</li>${main ? '<li><i></i>Grows Coffee</li>' : ''}`; return d; };
+/** What the marks on a map mean. Sits above the map. `colors`: the growing-area colors in use; `loose`: some pins only know their region. */
+const pinKey = (colors, loose) => { const d = h('ul', { class: 'pinkey' }), n = colors.length;
+  const pin = (hollow) => `<svg viewBox="0 0 20 26" width="20" height="26" aria-hidden="true" class="bagpin${hollow ? ' loose' : ''}"><path d="M10 24.6L2.6 14.4A9 9 0 1 1 17.4 14.4Z"/>${hollow ? '' : '<text x="10" y="14" text-anchor="middle">3</text>'}</svg>`;
+  d.innerHTML = `<li>${pin()}Number of Bags</li>${loose ? `<li>${pin(true)}Exact Spot Unknown</li>` : ''}<li><i style="background:linear-gradient(90deg,${colors.map((c, i) => `${c} ${(i / n) * 100}% ${((i + 1) / n) * 100}%`).join(',')})"></i>Where Coffee Grows</li>`; return d; };
 function bagSheet(title, list) {
   const close = () => closeSheet(scrim, sheet);
   const scrim = h('div', { class: 'sheet-scrim', onClick: close });
@@ -554,8 +563,7 @@ async function shopsView() {
   let q = '', sort = 'recent';
   const grid = h('div', { class: 'entries' });
   const draw = () => {
-    const needle = q.toLowerCase();
-    const list = shops.filter((s) => !needle || [s.name, s.city, s.country, s.address, s.order].join(' ').toLowerCase().includes(needle));
+    const list = shops.filter((s) => matches([s.name, s.city, s.country, s.address, s.order, s.orderOther, s.notes], q));
     const dateKey = (s) => s.date?.value || '';
     if (sort === 'recent') list.sort((a, b) => b.created - a.created);
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
@@ -569,7 +577,7 @@ async function shopsView() {
           h('span', { class: 'entry-place' }, h('span', {}, order ? order + (where ? ' · ' : '') : '', placeText(where)))),
         stars(s.rating));
     }));
-    if (!list.length) grid.replaceChildren(h('div', { class: 'empty' }, shops.length ? 'No matches.' : 'No shops yet.'));
+    if (!list.length) grid.replaceChildren(shops.length ? noMatches(q, () => { q = ''; draw(); }) : h('div', { class: 'empty' }, 'No shops yet.'));
   };
   const cities = new Set(shops.filter((s) => s.city).map((s) => `${s.city}|${s.country || ''}`)).size, countries = new Set(shops.map((s) => s.country).filter(Boolean)).size;
   view.replaceChildren(...listHeader({
@@ -583,28 +591,26 @@ async function shopsView() {
 async function bagsView() {
   renderTabs('bags');
   const bags = (await getAllBags());
-  const entryNo = new Map([...bags].sort((a, b) => a.created - b.created).map((b, i) => [b.id, i + 1]));
   let q = '', sort = 'recent';
   const grid = h('div', { class: 'entries' });
   const draw = () => {
-    const needle = q.toLowerCase();
-    let list = bags.filter((b) => !needle || [b.roaster, b.name, ...(b.origins || []), ...(b.flavors || [])].join(' ').toLowerCase().includes(needle));
+    const list = bags.filter((b) => matches(bagWords(b), q));
     const dateKey = (b) => bagDate(b).value || '';
     if (sort === 'recent') list.sort((a, b) => b.created - a.created);
     if (sort === 'date') list.sort((a, b) => dateKey(b).localeCompare(dateKey(a)));
     if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     grid.replaceChildren(...list.map((b) => h('a', { class: 'entry', href: `#/bag/${b.id}`, 'aria-label': [bagTitle(b), b.roaster, bagPlace(b), b.rating ? `${b.rating} of 5` : ''].filter(Boolean).join(', ') },
-      h('span', { class: 'entry-no', 'aria-hidden': 'true' }, pad2(entryNo.get(b.id))),
+      h('span', { class: 'entry-pic', 'aria-hidden': 'true' }, b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '', loading: 'lazy' }) : bagArt(b)),
       h('span', { class: 'entry-main', 'aria-hidden': 'true' },
         b.roaster && b.name ? h('span', { class: 'entry-kick' }, b.roaster) : null,
         h('span', { class: 'entry-name' }, bagTitle(b), sampleTag(b)),
         bagPlace(b) ? h('span', { class: 'entry-place' }, regionDot(b.origins), h('span', {}, placeText(bagPlace(b)))) : null),
-      h('span', { 'aria-hidden': 'true' }, stars(b.rating)))));
-    if (!list.length) grid.replaceChildren(h('div', { class: 'empty' }, bags.length ? 'No matches.' : 'No bags yet.'));
+      b.rating ? h('span', { 'aria-hidden': 'true' }, stars(b.rating)) : null)));
+    if (!list.length) grid.replaceChildren(bags.length ? noMatches(q, () => { q = ''; draw(); }) : h('div', { class: 'empty' }, 'No bags yet.'));
   };
   const roasters = new Set(bags.map((b) => b.roaster).filter(Boolean)).size, origins = new Set(bags.filter((b) => b.origins?.length === 1).map((b) => b.origins[0])).size; // single origins, as on Home
   view.replaceChildren(...listHeader({
-    title: 'Bags', add: '#/add', addLabel: 'Add a Bag', search: 'Search bags by roaster, name, origin or note',
+    title: 'Bags', add: '#/add', addLabel: 'Add a Bag', search: 'Search bags by roaster, name, region, process or note',
     count: bags.length ? `${bags.length} bag${bags.length === 1 ? '' : 's'} · ${roasters} roaster${roasters === 1 ? '' : 's'} · ${origins} countr${origins === 1 ? 'y' : 'ies'}` : '',
     sorts: [['recent', 'Newest'], ['date', 'Bag date'], ['rating', 'Rating']],
     onSearch: (v) => { q = v; draw(); }, onSort: (v) => { sort = v; draw(); } }), grid);
@@ -630,7 +636,7 @@ async function formView(editId, adv, carry) {
   // A new bag defaults to today; switch to Year, Month or Unknown for older bags.
   const blank = () => ({
     id: uid(), created: Date.now(), roaster: '', name: '', origins: [], region: '', process: '', flavors: [], rating: 0, buyAgain: false,
-    date: { value: new Date().toISOString().slice(0, 10), precision: 'day' }, boughtAt: '', notes: ''
+    date: { value: localToday(), precision: 'day' }, boughtAt: '', notes: ''
   });
   let d, photos, restored = false;
   const snapPhotos = () => ({ front: photos.front, back: photos.back, insert: photos.insert });
@@ -712,7 +718,7 @@ async function formView(editId, adv, carry) {
 
   /* --- date: unknown by default, precision explicit --- */
   const dateBox = h('div');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const drawDate = () => {
     const p = d.date.precision;
     const set = (v) => { d.date.value = v || null; saveDraft(); };
@@ -804,30 +810,8 @@ async function detailView(id) {
     h('button', { class: 'danger block', style: 'margin-top:24px', onClick: async () => { if (confirm('Delete this bag and its photos?')) { await deleteBag(b.id); toast('Bag deleted', async () => { await putBag(b); go(`#/bag/${b.id}`); }); go('#/bags'); } } }, 'Delete Bag'));
 }
 
-/** A place a bag comes from: where it is, how coffee grows there, and photos to swipe through. */
-async function placeView(id) {
-  const p = PLACES.find((x) => x.id === id);
-  if (!p) return go('#/map');
-  renderTabs('map');
-  const [all, features, areas] = [await getAllBags(), await loadGeo(), (await import('./geo/growing-areas.json')).default];
-  const bags = all.filter((b) => placeOf(b) === p).sort((a, b) => b.created - a.created);
-  const map = h('div', { class: 'placemap' });
-  map.innerHTML = renderPlaceMap(p, features, areas);
-  const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
-  view.replaceChildren(
-    h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => (history.length > 1 ? history.back() : go('#/map')) }, '‹ Back')),
-    h('div', { class: 'entry-head' }, h('h1', { 'data-raw': 'true' }, p.name), h('span', { class: 'from' }, p.within)),
-    map,
-    h('p', { class: 'placetext' }, p.about),
-    h('dl', { class: 'ledger placefacts' }, p.facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-    h('h2', { class: 'placeh' }, p.photosTitle),
-    h('div', { class: 'placephotos', tabindex: '0', role: 'region', 'aria-label': 'Photos. Scroll sideways to see more.' }, p.photos.map((f) => h('figure', {},
-      h('img', { src: f.src, alt: f.alt, loading: 'lazy', style: f.pos ? `object-position:${f.pos}` : null }),
-      h('figcaption', {}, h('b', {}, f.title), h('span', {}, f.text),
-        h('small', {}, `${f.where}. Photo: `, out(f.page, f.by), ', ', f.license[1] ? out(f.license[1], f.license[0]) : f.license[0]))))),
-    bags.length ? h('h2', { class: 'placeh' }, 'Your Bags From Here') : null,
-    bags.length ? h('div', { class: 'placebags' }, bags.map((b) => h('a', { href: `#/bag/${b.id}` }, h('b', {}, bagTitle(b)), b.roaster && b.name ? h('span', {}, b.roaster) : null))) : null);
-}
+/** The old photo pages now live inside their region's page. */
+const placeView = (id) => { const p = PLACES.find((x) => x.id === id); go(p ? `#/map/${GROW[p.country].slug}/${p.id}` : '#/map'); };
 
 let geoCache, mapResize = null, homeResize = null;
 window.addEventListener('resize', () => { mapResize && mapResize(); homeResize && homeResize(); });
@@ -852,10 +836,10 @@ async function loadGeo() {
   return geoCache;
 }
 
-const countryRelief = import.meta.glob('./geo/relief/*.webp', { eager: true, query: '?url', import: 'default' });
+const countryRelief = import.meta.glob('./geo/relief-whole/*.webp', { eager: true, query: '?url', import: 'default' });
+const nearRelief = import.meta.glob('./geo/relief-near/*.webp', { eager: true, query: '?url', import: 'default' }); // sharper, for zoomed-in regions; loaded only when one is opened
 /** Where a bag's origin leads: its place page, else its growing region on the country's map. */
 function originHref(b) {
-  if (placeOf(b)) return `#/place/${placeOf(b).id}`;
   const g = b.origins?.length === 1 ? GROW[neName(b.origins[0])] : null;
   if (!g) return null;
   const r = pinOf(b)?.region;
@@ -865,88 +849,136 @@ const bagLine = (b) => h('a', { class: 'bagrow', href: `#/bag/${b.id}` },
   b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b),
   h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, bagTitle(b), sampleTag(b)), h('div', { class: 'muted', style: 'font-size:14px' }, [b.roaster, fmtDate(bagDate(b))].filter(Boolean).join(' · ')), stars(b.rating)));
 
-/** The Map zoomed in to one country: its growing regions, labeled, with his bags in the regions they come from. */
+/** Photos and a story for a region, when it has them. */
+const storyOf = (g, r) => PLACES.find((p) => p.country === g.country && p.id === r.id) || null;
+const regionHref = (g, r) => `#/map/${g.slug}/${r.id}`;
+const spanText = (f) => `${f.about ? 'About ' : ''}${meters(f.lo)} to ${meters(f.hi)} masl`;
+const bagCount = (n) => `${n} Bag${n === 1 ? '' : 's'}`;
+
+/** The quick card over a map. A mouse shows it by hovering and a click opens the region; a finger shows it with one tap and opens the region with the next.
+ *  find(event or element) gives { g, r, bags } or null; mark(hit or null) highlights it on the map. */
+function peekCard(area, frame, find, mark, leave, spot) {
+  let now = null, finger = false;
+  const card = h('a', { class: 'peek', hidden: true, onClick: () => leave() }), same = (p, q) => p && q && p.g === q.g && p.r === q.r;
+  const hide = () => { if (!now) return; now = null; card.hidden = true; frame.classList.remove('peeking'); mark(null); };
+  const show = (hit, y) => {
+    if (same(hit, now)) return;
+    now = hit;
+    const { g, r, bags } = hit, f = FACTS[g.country].get(r.id), photo = storyOf(g, r)?.photos[0], own = bags.find((b) => b.photos?.front), c = compare(g.country, r.id), color = regionColor(featureRegion(g.country));
+    card.href = regionHref(g, r);
+    const chart = (svg) => { const d = h('span', { class: 'peek-pic' }); d.innerHTML = svg; return d; }, busiest = c.months && c.months.reduce((p, m) => (c.picking[m] > c.picking[p] ? m : p)), also = c.months && c.picking[busiest] - 1;
+    card.replaceChildren(h('span', { class: 'peek-top' }, photo ? h('img', { src: photo.src, alt: '', style: photo.pos ? `object-position:${photo.pos}` : null }) : own ? h('img', { src: urlFor(own.photos.front), alt: '' }) : null,
+      h('span', { class: 'peek-main' }, h('b', {}, r.name), h('span', {}, f.process), h('span', { class: `peek-bags${bags.length ? '' : ' none'}` }, bags.length ? bagCount(bags.length) : 'No bags yet')), h('span', { class: 'peek-go', 'aria-hidden': 'true' }, '›')),
+    h('span', { class: 'peek-charts' },
+      h('span', {}, chart(mountainChart({ lo: f.lo, hi: f.hi, mid: c.mid, mids: c.mids, color })), h('b', {}, spanText(f)), h('span', {}, c.altitude.split(', and')[0].replace(/\.$/, ''))),
+      h('span', {}, chart(harvestWheel({ picking: c.picking, months: c.months, color })), h('b', {}, f.harvest), also ? h('span', {}, `${also} others pick in ${new Date(2026, busiest, 1).toLocaleDateString('en-US', { month: 'long' })}`) : null)),
+    h('span', { class: 'peek-key' }, 'Each dot is a growing region. A longer slice means more regions pick that month.'));
+    card.hidden = false; frame.classList.add('peeking'); mark(hit);
+    // under the region when there is room on screen, else above it, so the region itself stays in view
+    const box = frame.getBoundingClientRect(), at = spot(hit) || { left: box.left, right: box.right, top: y, bottom: y }, tall = card.offsetHeight, wide = card.offsetWidth, floor = innerHeight - (document.querySelector('nav')?.offsetHeight || 0) - 8;
+    const below = at.bottom + 8, clear = [46, 6].map((gap) => at.top - gap - tall).find((v) => v >= 4), short = below + tall > floor && clear == null, top = below + tall <= floor || (short && finger) ? below : clear ?? Math.min(below, Math.max(4, floor - tall)); // 46 clears a pin, 6 just the name
+    if (short && finger) scrollBy({ top: below + tall - floor, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); // no room either way: move the page up so both show
+    card.style.top = `${top - box.top}px`; card.style.left = `${Math.max(10, Math.min(box.width - wide - 10, (at.left + at.right) / 2 - box.left - wide / 2))}px`;
+  };
+  const open = (hit) => { leave(); go(regionHref(hit.g, hit.r)); };
+  area.addEventListener('pointerdown', (e) => { finger = e.pointerType !== 'mouse'; });
+  area.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; const hit = find(e); if (hit) show(hit, e.clientY); else hide(); });
+  area.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
+  area.addEventListener('focusin', (e) => { if (!e.target.matches(':focus-visible')) return; const hit = find({ target: e.target }); if (hit) show(hit, e.target.getBoundingClientRect().top); else hide(); });
+  frame.append(card);
+  return { hide, /** True when the click was about a region. */ click: (e) => { const hit = find(e); if (!hit) { hide(); return false; } if (!finger || same(hit, now)) open(hit); else show(hit, e.clientY); return true; }, open };
+}
+
+/** His bags in one country, sorted into its growing regions. */
+async function countryBags(g) {
+  const bags = statBags(await getAllBags()).filter((b) => (b.origins || []).some((o) => neName(o) === g.country)).sort((a, b) => b.created - a.created), inRegion = new Map(), rest = [];
+  for (const b of bags) { const r = pinOf(b)?.region; if (r) inRegion.set(r, [...(inRegion.get(r) || []), b]); else rest.push(b); }
+  return { bags, inRegion, rest, counts: new Map([...inRegion].map(([id, list]) => [id, list.length])) };
+}
+
+/** A country's map with the quick card. `pick`: the region it is centered on, or null for the whole country. */
+async function regionMap(g, { bags, inRegion, counts }, pick = null) {
+  const [features, areas] = [await loadGeo(), (await import('./geo/growing-areas.json')).default], frame = h('div', { class: 'placemap countrymap' }), canvas = h('div'); let map;
+  frame.append(canvas);
+  const width = () => Math.max(284, Math.min(760, Math.round(view.clientWidth - 36)));
+  const light = (id) => { const svg = canvas.firstElementChild; svg.classList.toggle('picked', !!id);
+    svg.querySelectorAll('[data-region]').forEach((el) => { el.classList.toggle('sel', el.dataset.region === id); });
+    svg.querySelectorAll('[data-near]').forEach((el) => el.classList.toggle('sel', el.dataset.near === id)); };
+  const pinIds = (el) => { const i = el.closest?.('[data-bagpin]')?.dataset.bagpin; return i == null ? null : [...new Set(map.pins[i].bags.map((b) => pinOf(b).region))]; };
+  const find = (e) => {
+    const ids = pinIds(e.target), own = e.target.closest?.('[data-region]')?.dataset.region; let id = ids ? (ids.length === 1 ? ids[0] : null) : own;
+    if (!ids && !own && e.clientX != null) { const box = canvas.getBoundingClientRect(), k = width() / box.width; id = map.nearest((e.clientX - box.left) * k, (e.clientY - box.top) * k); }
+    const r = id && id !== pick && g.regions.find((q) => q.id === id);
+    return r ? { g, r, bags: inRegion.get(id) || [] } : null;
+  };
+  const card = peekCard(canvas, frame, find, (hit) => light(hit ? hit.r.id : pick), () => {}, (hit) => canvas.querySelector(`[data-region="${hit.r.id}"]`)?.getBoundingClientRect());
+  const near = pick && nearRelief[`./geo/relief-near/${g.slug}.webp`]; let sharp = null; // the soft shading shows until the sharp one has loaded, and stays if he is offline
+  const render = () => renderCountryMap(g, features, areas, countryRelief[`./geo/relief-whole/${g.slug}.webp`], counts, width(), pick, STATIONS.filter((s) => s.country === g.country && s.region === pick).map((s) => ({ ...s, mine: bags.some((b) => stationOfBag(b, g.country) === s) })), bags, sharp);
+  const draw = () => { map = render(); canvas.innerHTML = map.svg; card.hide(); light(pick); };
+  const pinAt = (el) => { const ids = pinIds(el); if (!ids || (ids.length === 1 && ids[0] !== pick)) return false; card.hide(); pinSheet(map.pins[el.closest('[data-bagpin]').dataset.bagpin], null); return true; };
+  canvas.addEventListener('click', (e) => { if (!pinAt(e.target)) card.click(e); });
+  canvas.addEventListener('keydown', (e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (pinAt(e.target)) return; const hit = find({ target: e.target }); if (hit) card.open(hit); });
+  const sharpen = () => { if (!near) return; const img = new Image();
+    img.onload = () => { sharp = near; const t = h('div'); t.innerHTML = render().svg; canvas.querySelector('.relief')?.replaceWith(t.querySelector('.relief')); };
+    img.src = near; };
+  const start = () => { draw(); sharpen(); let last = width(); const at = location.hash; mapResize = () => { if (location.hash === at && Math.abs(width() - last) > 24) { last = width(); draw(); } }; };
+  return { frame, start };
+}
+
+/** A country: all of it on the map, his bags by region, then how high coffee grows in each. */
 async function countryMapView(slug, regionId) {
   const g = Object.values(GROW).find((x) => x.slug === slug);
   if (!g) return go('#/map');
+  const chosen = g.regions.find((r) => r.id === regionId);
+  if (chosen) return regionView(g, chosen);
   renderTabs('map');
-  const bags = statBags(await getAllBags()).filter((b) => (b.origins || []).some((o) => neName(o) === g.country)).sort((a, b) => b.created - a.created);
-  const [features, areas] = [await loadGeo(), (await import('./geo/growing-areas.json')).default];
-  const inRegion = new Map(), rest = [];
-  for (const b of bags) { const r = pinOf(b)?.region; if (r) inRegion.set(r, [...(inRegion.get(r) || []), b]); else rest.push(b); }
-  const counts = new Map([...inRegion].map(([id, list]) => [id, list.length]));
-  let pick = g.regions.some((r) => r.id === regionId) ? regionId : null, map;
-  const frame = h('div', { class: 'placemap countrymap' }), under = h('div', { class: 'regionlist', 'aria-live': 'polite' });
-  const whole = h('button', { class: 'wholebtn', hidden: true, onClick: () => { choose(null); frame.focus?.(); } }, 'Whole Country');
-  const facts = FACTS[g.country], range = (f) => `${meters(f.lo)} to ${meters(f.hi)}`;
+  const mine = await countryBags(g), { bags, inRegion, rest, counts } = mine, map = await regionMap(g, mine), facts = FACTS[g.country], color = regionColor(featureRegion(g.country)), pc = (v) => `${((v / ALT_TOP) * 100).toFixed(1)}%`;
+  const group = (r) => h('section', { class: 'regiongroup' }, h('h2', { class: 'placeh', 'data-raw': 'true' }, h('a', { class: 'regionlink', href: regionHref(g, r) }, r.name, h('span', { 'aria-hidden': 'true' }, '›'))), inRegion.get(r.id).map(bagLine));
   // every region's altitude on one shared scale, highest first
-  const altitudes = () => h('section', { class: 'altchart' }, h('h2', { class: 'placeh', 'data-raw': 'true' }, 'Altitude by Region (masl)'),
+  const altitudes = h('section', { class: 'altchart' }, h('h2', { class: 'placeh', 'data-raw': 'true' }, 'Altitude by Region (masl)'),
     h('p', { class: 'hint' }, `The upright line is the middle of all ${TOTAL} regions, ${meters(MIDDLE)} masl.`),
-    [...g.regions].sort((a, b) => { const p = facts.get(a.id), q = facts.get(b.id); return q.lo + q.hi - p.lo - p.hi; }).map((r) => {
-      const f = facts.get(r.id), pc = (v) => `${((v / ALT_TOP) * 100).toFixed(1)}%`;
-      return h('button', { class: `altrow${r.id === pick ? ' sel' : ''}`, 'aria-pressed': String(r.id === pick), 'data-raw': 'true', onClick: () => { choose(r.id); frame.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } },
-        h('span', { class: 'altname' }, r.name), h('span', { class: 'altnum' }, range(f)),
-        h('span', { class: 'alttrack', 'aria-hidden': 'true' }, h('i', { style: `left:${pc(f.lo)};width:${pc(f.hi - f.lo)};background:${regionColor(featureRegion(g.country))}` }), h('b', { style: `left:${pc(MIDDLE)}` })));
-    }));
-  const stationList = (id) => {
-    const list = STATIONS.filter((s) => s.country === g.country && s.region === id), kenya = g.country === 'Kenya';
-    if (!list.length) return featureRegion(g.country) === 'Latin America' ? [h('h3', { class: 'canh' }, 'How Coffees Are Named'), h('p', { class: 'placetext' }, 'Coffee here is usually named after the farm, which often does its own processing.')] : null;
-    return [h('h3', { class: 'canh' }, 'Processing Stations'),
-      h('p', { class: 'placetext' }, `Coffee here is often named after the station that washes and dries it, not a farm. Each one buys from hundreds of small farms.${kenya ? ' In Kenya they are called factories.' : ''}`),
-      h('ul', { class: 'stationlist' }, list.map((s) => { const own = bags.filter((b) => stationOfBag(b, g.country) === s).length;
-        return h('li', {}, h('span', { class: 'altname', 'data-raw': 'true' }, s.name, own ? h('b', { class: 'stown' }, `${own} bag${own > 1 ? 's' : ''}`) : null), h('span', { class: 'altnum' }, s.altitude ? `${s.altitude} masl` : ''),
-          h('span', { class: 'stwhere' }, `${s.where.replace(/\.$/, '')}.`, s.exact || /not a station/.test(s.where) ? null : h('i', {}, s.at ? ' Shown at the nearest known place.' : ' Exact place not found, so it is not on the map.'))); })),
-      list.some((s) => s.at) ? h('p', { class: 'hint' }, 'Squares on the map are stations. Some locations ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap contributors'), '.') : null];
-  };
-  const about = (id) => {
-    const f = facts.get(id), c = compare(g.country, id), color = regionColor(featureRegion(g.country)), pc = (v) => `${((v / ALT_TOP) * 100).toFixed(1)}%`;
-    const row = (k, v, versus, chart) => (v ? [h('dt', {}, k), h('dd', {}, v, chart || null, versus ? h('span', { class: 'versus' }, versus) : null)] : []);
-    // every region is a thin line on the same scale; this one is the tall colored one
-    const strip = h('span', { class: 'altstrip', 'aria-hidden': 'true' }, h('span', { class: 'ticks' }, c.mids.map((m) => h('i', { style: `left:${pc(m)}` })), h('b', { style: `left:${pc(c.mid)};background:${color}` })), h('span', { class: 'ends' }, h('span', {}, '0'), h('span', {}, `${meters(ALT_TOP)} masl`)));
-    const most = Math.max(...c.picking), months = c.months && h('span', { class: 'monthbars', 'aria-hidden': 'true' }, c.picking.map((n, m) => h('span', {}, h('i', { style: `height:${Math.round((n / most) * 34)}px;${c.months.includes(m) ? `background:${color}` : ''}` }), 'JFMAMJJASOND'[m])));
-    return [h('p', { class: 'placetext' }, f.note),
-      h('h3', { class: 'canh' }, 'What Sets It Apart'), h('ul', { class: 'apart' }, c.apart.map((t) => h('li', {}, t))),
-      h('h3', { class: 'canh' }, `Compared with All ${TOTAL} Regions`),
-      h('dl', { class: 'ledger placefacts' }, row('Altitude', `${f.about ? 'About ' : ''}${range(f)} masl`, c.altitude, strip), row('Grown Here', f.grown, c.grown), row('Varieties', f.varieties, c.varieties), row('Process', f.process, c.process), row('Harvest', f.harvest, months ? 'Taller bars mean more regions are picking that month. Colored bars are this region.' : null, months)),
-      h('h3', { class: 'canh' }, 'Suited to This Height'), h('p', { class: 'placetext' }, f.can),
-      h('p', { class: 'hint' }, 'These are typical figures. Guides differ, and single farms can fall outside them.'),
-      ...(stationList(id) || []),
-      h('h3', { class: 'canh' }, 'Your Bags')];
-  };
-  const group = (title, list, id, full) => {
-    const place = PLACES.find((p) => p.country === g.country && p.id === id);
-    return h('section', { class: 'regiongroup' }, h('h2', { class: 'placeh', 'data-raw': 'true' }, title),
-      full ? about(id) : null,
-      list.length ? list.map(bagLine) : h('p', { class: 'hint' }, 'No bags from here yet.'),
-      place ? h('a', { class: 'btn block placebtn', href: `#/place/${place.id}` }, `Photos of ${place.name}`) : null);
-  };
-  const show = () => {
-    const svg = frame.querySelector('svg');
-    svg.classList.toggle('picked', !!pick);
-    svg.querySelectorAll('[data-region]').forEach((el) => { el.classList.toggle('sel', el.dataset.region === pick); el.setAttribute('aria-pressed', String(el.dataset.region === pick)); });
-    svg.querySelectorAll('[data-near]').forEach((el) => el.classList.toggle('sel', el.dataset.near === pick));
-    const chosen = g.regions.find((r) => r.id === pick);
-    under.replaceChildren(...(chosen ? [group(chosen.name, inRegion.get(pick) || [], pick, true), altitudes()]
-      : [altitudes(), ...g.regions.filter((r) => inRegion.has(r.id)).sort((a, b) => counts.get(b.id) - counts.get(a.id)).map((r) => group(r.name, inRegion.get(r.id), r.id)),
-        rest.length ? group(inRegion.size ? 'Region Not Listed' : 'Your Bags', rest) : null].filter(Boolean)));
-    if (!chosen && !bags.length) under.append(h('p', { class: 'hint' }, 'No bags from here yet.'));
-  };
-  const choose = (id) => { if (id === pick) return; pick = id; history.replaceState(null, '', `#/map/${g.slug}${pick ? `/${pick}` : ''}`); draw(); };
-  const width = () => Math.max(284, Math.min(760, Math.round(view.clientWidth - 36)));
-  const draw = () => { map = renderCountryMap(g, features, areas, countryRelief[`./geo/relief/${g.slug}.webp`], counts, width(), pick, STATIONS.filter((s) => s.country === g.country && s.region === pick).map((s) => ({ ...s, mine: bags.some((b) => stationOfBag(b, g.country) === s) })), bags); frame.innerHTML = map.svg; whole.hidden = !pick; show(); };
-  const pinAt = (el) => { const i = el.closest?.('[data-bagpin]')?.dataset.bagpin; if (i == null) return false; const p = map.pins[i], ids = new Set(p.bags.map((b) => pinOf(b).region)), id = ids.size === 1 ? [...ids][0] : null; pinSheet(p, id && id !== pick ? { text: `About ${g.regions.find((r) => r.id === id).name}`, go: () => choose(id) } : null); return true; };
-  frame.addEventListener('click', (e) => {
-    if (pinAt(e.target)) return;
-    const own = e.target.closest?.('[data-region]'), box = frame.getBoundingClientRect(), k = width() / box.width;
-    const id = own && e.target.closest('text.gr-name') ? own.dataset.region : map.nearest((e.clientX - box.left) * k, (e.clientY - box.top) * k) || own?.dataset.region;
-    if (id) choose(id);
-  });
-  frame.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && pinAt(e.target)) return e.preventDefault(); const r = e.target.closest?.('[data-region]')?.dataset.region; if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(r); frame.querySelector(`[data-region="${r}"]`)?.focus(); } });
-  view.replaceChildren(h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => go('#/map') }, '‹ Map')),
-    h('h1', { 'data-raw': 'true', class: 'maphead' }, placeText(originLabel(g.country))), h('div', { class: 'mapwrap' }, frame, whole), bags.some(pinOf) ? pinKey() : null, under);
-  draw();
-  let last = width();
-  mapResize = () => { if (location.hash.startsWith(`#/map/${g.slug}`) && Math.abs(width() - last) > 24) { last = width(); draw(); } };
+    [...g.regions].sort((a, b) => { const p = facts.get(a.id), q = facts.get(b.id); return q.lo + q.hi - p.lo - p.hi; }).map((r) => { const f = facts.get(r.id);
+      return h('button', { class: 'altrow', 'data-raw': 'true', onClick: () => go(regionHref(g, r)) }, h('span', { class: 'altname' }, r.name), h('span', { class: 'altnum' }, `${meters(f.lo)} to ${meters(f.hi)}`),
+        h('span', { class: 'alttrack', 'aria-hidden': 'true' }, h('i', { style: `left:${pc(f.lo)};width:${pc(f.hi - f.lo)};background:${color}` }), h('b', { style: `left:${pc(MIDDLE)}` }))); }));
+  view.replaceChildren(...[h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => go('#/map') }, '‹ Map')),
+    h('h1', { 'data-raw': 'true', class: 'maphead' }, placeText(originLabel(g.country))), bags.some(pinOf) ? pinKey([color], bags.some((b) => pinOf(b) && !pinOf(b).close)) : null, h('div', { class: 'mapwrap' }, map.frame),
+    h('div', { class: 'regionlist' }, bags.length ? null : h('p', { class: 'hint' }, 'No bags from here yet.'), g.regions.filter((r) => inRegion.has(r.id)).sort((a, b) => counts.get(b.id) - counts.get(a.id)).map(group),
+      rest.length ? h('section', { class: 'regiongroup' }, h('h2', { class: 'placeh', 'data-raw': 'true' }, inRegion.size ? 'Region Not Listed' : 'Your Bags'), rest.map(bagLine)) : null, altitudes)].filter(Boolean));
+  map.start();
+}
+
+/** One growing region, all on one page: his bags, what makes it different, photos, where it is, then the finer detail folded away. */
+async function regionView(g, r) {
+  renderTabs('map');
+  const mine = await countryBags(g), own = mine.inRegion.get(r.id) || [], map = await regionMap(g, mine, r.id), story = storyOf(g, r), f = FACTS[g.country].get(r.id), c = compare(g.country, r.id);
+  const color = regionColor(featureRegion(g.country)), pc = (v) => `${((v / ALT_TOP) * 100).toFixed(1)}%`, country = placeText(originLabel(g.country));
+  const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text), credit = (p) => h('small', {}, `${p.where}. Photo: `, out(p.page, p.by), ', ', p.license[1] ? out(p.license[1], p.license[0]) : p.license[0]);
+  const row = (k, v, versus, chart) => (v ? [h('dt', {}, k), h('dd', {}, v, chart || null, versus ? h('span', { class: 'versus' }, versus) : null)] : []);
+  const strip = h('span', { class: 'altstrip', 'aria-hidden': 'true' }, h('span', { class: 'ticks' }, c.mids.map((m) => h('i', { style: `left:${pc(m)}` })), h('b', { style: `left:${pc(c.mid)};background:${color}` })), h('span', { class: 'ends' }, h('span', {}, '0'), h('span', {}, `${meters(ALT_TOP)} masl`)));
+  const most = Math.max(...c.picking), months = c.months && h('span', { class: 'monthbars', 'aria-hidden': 'true' }, c.picking.map((n, m) => h('span', {}, h('i', { style: `height:${Math.round((n / most) * 34)}px;${c.months.includes(m) ? `background:${color}` : ''}` }), 'JFMAMJJASOND'[m])));
+  const fold = (title, ...kids) => h('details', { class: 'fold' }, h('summary', {}, title), kids);
+  const list = STATIONS.filter((s) => s.country === g.country && s.region === r.id);
+  const stations = list.length ? fold('Processing Stations',
+    h('p', { class: 'placetext' }, `Coffee here is often named after the station that washes and dries it, not a farm. Each one buys from hundreds of small farms.${g.country === 'Kenya' ? ' In Kenya they are called factories.' : ''}`),
+    h('ul', { class: 'stationlist' }, list.map((s) => { const n = own.filter((b) => stationOfBag(b, g.country) === s).length;
+      return h('li', {}, h('span', { class: 'altname', 'data-raw': 'true' }, s.name, n ? h('b', { class: 'stown' }, `${n} bag${n > 1 ? 's' : ''}`) : null), h('span', { class: 'altnum' }, s.altitude ? `${s.altitude} masl` : ''),
+        h('span', { class: 'stwhere' }, `${s.where.replace(/\.$/, '')}.`, s.exact || /not a station/.test(s.where) ? null : h('i', {}, s.at ? ' Shown at the nearest known place.' : ' Exact place not found, so it is not on the map.'))); })),
+    list.some((s) => s.at) ? h('p', { class: 'hint' }, 'Squares on the map are stations. Some locations ', out('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors'), '.') : null)
+    : featureRegion(g.country) === 'Latin America' ? fold('How Coffees Are Named', h('p', { class: 'placetext' }, 'Coffee here is usually named after the farm, which often does its own processing.')) : null;
+  const [lead, ...more] = story?.photos || [];
+  view.replaceChildren(...[h('div', { class: 'topbar' }, h('button', { class: 'back', onClick: () => go(`#/map/${g.slug}`) }, '‹ ', country)),
+    lead ? h('figure', { class: 'regionhero' }, h('img', { src: lead.src, alt: lead.alt, style: lead.pos ? `object-position:${lead.pos}` : null })) : null,
+    h('div', { class: 'entry-head' }, h('h1', { 'data-raw': 'true' }, r.name), h('span', { class: 'from' }, story ? story.within : country)),
+    h('h2', { class: 'placeh frombagsh' }, own.length ? `${bagCount(own.length)} from Here` : 'Your Bags'),
+    own.length ? h('div', { class: 'frombags', tabindex: '0', role: 'region', 'aria-label': 'Your bags from here' }, own.map((b) => h('a', { href: `#/bag/${b.id}` }, h('span', { class: 'frompic' }, b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b)), h('b', {}, bagTitle(b)), b.roaster && b.name ? h('span', {}, b.roaster) : null))) : h('p', { class: 'hint' }, 'No bags from here yet.'),
+    h('h2', { class: 'placeh' }, 'What Sets It Apart'), h('p', { class: 'placetext lead' }, f.note), h('ul', { class: 'apart' }, c.apart.map((t) => h('li', {}, t))),
+    h('dl', { class: 'ledger placefacts regionfacts' }, row('Altitude', spanText(f), c.apart.includes(c.altitude) ? null : c.altitude, strip), row('Harvest', f.harvest, months ? 'Taller bars mean more regions are picking that month. Colored bars are this region.' : null, months)),
+    story ? h('h2', { class: 'placeh' }, story.photosTitle) : null, story ? h('p', { class: 'placetext' }, story.about) : null,
+    story ? h('div', { class: 'placephotos', tabindex: '0', role: 'region', 'aria-label': 'Photos. Scroll sideways to see more.' }, story.photos.map((p) => h('figure', {}, h('img', { src: p.src, alt: p.alt, loading: 'lazy', style: p.pos ? `object-position:${p.pos}` : null }), h('figcaption', {}, h('b', {}, p.title), h('span', {}, p.text), credit(p))))) : null,
+    h('h2', { class: 'placeh' }, 'Where It Is'), h('div', { class: 'mapwrap' }, map.frame),
+    h('div', { class: 'folds' }, fold(`Compared with All ${TOTAL} Regions`, h('dl', { class: 'ledger placefacts' }, row('Altitude', spanText(f), c.altitude), row('Grown Here', f.grown, c.grown), row('Varieties', f.varieties, c.varieties), row('Process', f.process, c.process)), h('p', { class: 'hint' }, 'These are typical figures. Guides differ, and single farms can fall outside them.')),
+      stations, fold('What Can Grow at This Height', h('p', { class: 'placetext' }, f.can)))].filter(Boolean));
+  map.start();
 }
 
 const countriesText = (names) => { const n = countCountries(names); return `${n} Countr${n === 1 ? 'y' : 'ies'}`; };
@@ -1001,7 +1033,7 @@ async function mapView() {
     notes.replaceChildren(h('div', {}, h('dt', {}, 'Typical Notes'), h('dd', {}, BELT_STOPS[at].typical.join(', '))), h('div', {}, h('dt', {}, 'Your Notes'), yours(BELT_STOPS[at].region)));
   };
   const spotted = bags.map((b) => { const p = pinOf(b); return p?.region ? { ...b, _region: `${GROW[p.country].slug}/${p.region}` } : b; });
-  const draw = () => { belt = renderBelt(features, areas, beltRelief, counts, spotted, Math.round(mapHeight() * zoom)); holder.innerHTML = belt.svg; holder.style.width = `${belt.width}px`; strip.style.height = `${mapHeight() + 2}px`; strip.classList.toggle('zoomed', zoom > 1); less.disabled = zoom <= 1; closer.disabled = zoom >= MAX_ZOOM; showHint(); };
+  const draw = () => { belt = renderBelt(features, areas, beltRelief, counts, spotted, Math.round(mapHeight() * zoom), zoom); holder.innerHTML = belt.svg; holder.append(ring); card.hide(); holder.style.width = `${belt.width}px`; strip.style.height = `${mapHeight() + 2}px`; strip.classList.toggle('zoomed', zoom > 1); less.disabled = zoom <= 1; closer.disabled = zoom >= MAX_ZOOM; showHint(); };
   // zooming redraws the map, so names and pins keep their size while the places spread apart
   const MAX_ZOOM = 3.2;
   let zoom = 1;
@@ -1035,14 +1067,30 @@ async function mapView() {
   }, { passive: true });
   let lastW = view.clientWidth;
   mapResize = () => { if (location.hash.startsWith('#/map') && Math.abs(view.clientWidth - lastW) > 24) { const lon = beltLon(strip.scrollLeft, belt.width); lastW = view.clientWidth; draw(); strip.scrollLeft = beltAt(lon, belt.width); } };
-  const open = (el) => {
+  // names are small, so a tap close to one counts as a tap on it
+  const nameAt = (e) => { const box = holder.firstElementChild.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top; let best = null;
+    for (const l of belt.labels) { const d = Math.hypot(Math.max(l.x0 - x, 0, x - l.x1), Math.max(l.y0 - y, 0, y - l.y1)); if (d <= 13 && (!best || d < best.d)) best = { ...l, d }; }
+    return best; };
+  const ring = h('span', { class: 'peekring', hidden: true });
+  const regionAt = (e) => {
+    const pin = e.target.closest?.('[data-bagpin]')?.dataset.bagpin, key = (k) => { const [slug, id] = (k || '').split('/'), g = id && Object.values(GROW).find((q) => q.slug === slug), r = g && g.regions.find((q) => q.id === id); return r ? { g, r, bags: spotted.filter((b) => b._region === k) } : null; };
+    if (pin != null) { const ids = new Set(belt.pins[pin].bags.map((b) => b._region)); return ids.size === 1 ? key([...ids][0]) : null; }
+    if (e.clientX == null) return key(e.target.closest?.('[data-go]')?.dataset.go);
+    const near = nameAt(e);
+    if (near) return key(near.go);
+    const box = holder.firstElementChild.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, land = e.target.closest?.('.grown[data-country]')?.dataset.country; let best = null;
+    for (const g of land ? [GROW[land]] : Object.values(GROW)) if (g && g.country !== 'Hawaii') for (const r of g.regions) { const q = belt.proj(r.at), d = q ? Math.hypot(q[0] - x, q[1] - y) : Infinity; if (d <= (land ? 45 : 12) && (!best || d < best.d)) best = { d, k: `${g.slug}/${r.id}` }; }
+    return best && key(best.k);
+  };
+  const card = peekCard(holder, beltmap, regionAt, (hit) => { const q = hit && belt.proj(hit.r.at); ring.hidden = !q; if (q) { ring.style.left = `${q[0]}px`; ring.style.top = `${q[1]}px`; } }, () => keepSpot(), () => (ring.hidden ? null : ring.getBoundingClientRect()));
+  const open = (el, near = null) => {
     const pin = el.closest?.('[data-bagpin]')?.dataset.bagpin;
     if (pin != null) { const p = belt.pins[pin], g = GROW[p.country], ids = new Set(p.bags.map((b) => pinOf(b).region)), id = ids.size === 1 ? [...ids][0] : null; return pinSheet(p, { text: `Zoom in on ${originLabel(p.country)}`, go: () => { keepSpot(); go(`#/map/${g.slug}${id ? `/${id}` : ''}`); } }); }
-    const to = el.closest?.('[data-go]')?.dataset.go, c = el.closest?.('[data-country]')?.dataset.country;
+    const to = near ? near.go : el.closest?.('[data-go]')?.dataset.go, c = near ? near.country : el.closest?.('[data-country]')?.dataset.country;
     if (to || c) keepSpot();
     if (to) go(`#/map/${to}`); else if (c) showCountry(c);
   };
-  holder.addEventListener('click', (e) => open(e.target));
+  holder.addEventListener('click', (e) => { if (e.target.closest?.('[data-bagpin]')) { card.hide(); return open(e.target); } if (!card.click(e)) open(e.target, nameAt(e)); });
   holder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e.target); } });
   const unpinned = bags.filter((b) => !pinOf(b) && (b.origins || []).length < 2);
 
@@ -1077,7 +1125,7 @@ async function mapView() {
 
   view.replaceChildren(h('h1', { 'data-raw': 'true', class: 'maphead' }, counts.size ? `Coffee from ${countriesText([...counts.keys()])}` : 'No Bags Yet'), seg,
     chips,
-    h('section', { class: 'mapcard' }, beltmap, pinKey(true), notes,
+    h('section', { class: 'mapcard' }, pinKey([...new Set(BELT_STOPS.map((v) => regionColor(v.region)))]), beltmap, notes,
       h('p', { class: 'mapcredit hint' }, 'Growing areas are estimates from ', h('a', { href: SPAM.source, target: '_blank', rel: 'noopener' }, 'MapSPAM 2020'), ' by IFPRI, ', h('a', { href: SPAM.license, target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), ', corrected with NOAA elevation.')),
     panels.length > 1 ? h('div', { class: 'rpanels' }, h('div', {}, cols[0]), h('div', {}, cols[1])) : h('div', { class: 'rpanels one' }, panels),
     unpinned.length ? h('section', { class: 'unpinned' }, h('h2', { class: 'placeh' }, 'Not Pinned Yet'), h('p', { class: 'hint' }, 'Nothing on these says which region they are from. Add a region to pin them.'),
@@ -1094,7 +1142,7 @@ const DRINKS = ['Cortado', 'Espresso', 'Cappuccino', 'Flat white', 'Latte', 'Pou
 /** Date control with a precision step. Default is today. */
 function dateField(date, onChange) {
   const box = h('div');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const draw = () => {
     const p = date.precision;
     const set = (v) => { date.value = v || null; onChange(); };
@@ -1124,7 +1172,7 @@ async function shopFormView(editId, carry) {
   const existing = editId ? await getShop(editId) : null;
   if (editId && !existing) return go('#/shops');
   const savedShops = (await getAllShops()).filter((s) => s.id !== editId);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const blank = { name: '', city: '', country: '', address: '', lat: null, lon: null, locSource: '', rating: 0, order: 'Cortado', orderOther: '', date: { value: today, precision: 'day' }, notes: '' };
   const draft = !editId && sessionStorage.getItem('quietRestoreShop') !== '1' ? await getMeta('shopDraft') : null;
   const restored = !carry && !!(draft && (draft.name || draft.city || draft.notes));
@@ -1419,7 +1467,7 @@ async function adventView(id) {
   themeAdvent(cal);
   const mine = (await getAllBags()).filter((b) => b.advent?.cal === id);
   const byDay = new Map(mine.map((b) => [b.advent.day, b]));
-  const todayStr = new Date().toISOString().slice(0, 10), slot = todaySlot(cal, todayStr), avg = average(mine);
+  const todayStr = localToday(), slot = todaySlot(cal, todayStr), avg = average(mine);
   const cells = [];
   for (let n = 1; n <= 24; n++) {
     const b = byDay.get(n), date = dayDate(cal, n), past = date < todayStr, plan = cal.lineup?.[n];
@@ -1493,7 +1541,7 @@ async function settingsView() {
       h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Region altitudes, varieties and harvests are typical figures gathered from importer, roaster and coffee board guides. “About” marks an altitude with no published figure for that exact region. Processing stations: roaster and importer pages, and ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, OSM_ATTRIBUTION), '.'),
       h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Pins stand at the farm, station, town or region a bag names, as roasters, importers and Cup of Excellence describe it. Farms are placed at their nearest town or district. Town positions ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap contributors'), '.'),
       h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Growing areas on the Map: ', h('a', { href: SPAM.source, target: '_blank', rel: 'noopener' }, SPAM.citation), ', used under ', h('a', { href: SPAM.license, target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), '. Arabica and robusta were combined, places too high or too low for coffee were taken out, and the areas holding about 80% of each country’s remaining coffee were kept and simplified. That leaves none for a few places, such as Hawaii, Panama, Bolivia and Cuba, so those are colored whole.'),
-      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Mountains and heights: ', h('a', { href: ELEV.source, target: '_blank', rel: 'noopener' }, ELEV.citation), '. Not for navigation. Photos on place pages are credited under each one; some are cropped and all are made smaller.')));
+      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Mountains and heights: ', h('a', { href: ELEV.source, target: '_blank', rel: 'noopener' }, ELEV.citation), '. Not for navigation. Photos on region pages are credited under each one; some are cropped and all are made smaller.')));
 }
 
 /* ---------- router ---------- */

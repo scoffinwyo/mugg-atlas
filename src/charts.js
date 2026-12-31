@@ -9,7 +9,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
-export const originLabel = (o) => (o === 'United States of America' ? 'USA' : o === 'United States (Hawaii)' || o === 'Hawaii' ? 'US (Hawaii)' : o === 'Democratic Republic of the Congo' ? 'DR Congo' : o);
+export const originLabel = (o) => (o === 'United States of America' ? 'USA' : o === 'United States (Hawaii)' || o === 'Hawaii' ? 'US (Hawaii)' : o === 'Democratic Republic of the Congo' ? 'D.R.C.' : o);
 
 /** A bag's date: the one entered, otherwise its roast date when the bag has one. */
 export const bagDate = (b) => (b.date?.value ? b.date : /^\d{4}-\d{2}-\d{2}$/.test(b.roastDate || '') ? { value: b.roastDate, precision: 'day' } : b.date || { value: null, precision: 'unknown' });

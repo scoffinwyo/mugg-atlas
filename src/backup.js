@@ -1,3 +1,4 @@
+import { today as localToday } from './day.js';
 import { getMeta, putMeta, getAllBags, putBag, getAllShops, putShop, deleteSampleBags, deleteSampleShops } from './db.js';
 import { blobToDataUrl, dataUrlToBlob } from './photos.js';
 
@@ -19,7 +20,7 @@ export async function buildBackup() {
 
 export async function exportBackup() {
   const blob = await buildBackup();
-  const name = `coffee-atlas-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const name = `coffee-atlas-backup-${localToday()}.json`;
   const file = new File([blob], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], title: 'Mugg Coffee Atlas backup' }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'cancelled'; }

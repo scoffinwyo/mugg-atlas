@@ -1,4 +1,5 @@
 // Advent calendar helpers: dates, lineup parsing, colors. No DOM here.
+import { today as localToday } from './day.js';
 import { canonicalCountry } from './countries.js';
 import { PROCESSES } from './data.js';
 
@@ -10,11 +11,11 @@ export const dayDate = (cal, n) => {
   return t.toISOString().slice(0, 10);
 };
 /** Today's slot number (1 to 24), or 0 when today is outside the calendar. */
-export function todaySlot(cal, today = new Date().toISOString().slice(0, 10)) {
+export function todaySlot(cal, today = localToday()) {
   for (let n = 1; n <= 24; n++) if (dayDate(cal, n) === today) return n;
   return 0;
 }
-export const isActive = (cal, today) => { const t = today || new Date().toISOString().slice(0, 10); return t >= cal.start && t <= dayDate(cal, 24); };
+export const isActive = (cal, today) => { const t = today || localToday(); return t >= cal.start && t <= dayDate(cal, 24); };
 
 /** Turn pasted text (one coffee per line) into { [day]: { name, origins, process, notes } }.
  *  A line may start with "Day 5", "5.", "5:" or "5 -"; without a number the line's position is the day. */

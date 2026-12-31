@@ -48,14 +48,14 @@ export function pinOf(b) {
   return r ? { country, region: r.id, at: r.at, where: `Somewhere in ${r.name}`, close: false } : null;
 }
 
-/** Joins bags whose pins would land within `gap` pixels of each other in the same country. */
-export function groupPins(bags, proj, gap) {
+/** Joins bags whose pins would land within `gap` pixels of each other in the same country. `byRegion` keeps growing regions apart, so a pin's number matches its region's bag count. */
+export function groupPins(bags, proj, gap, byRegion = false) {
   const out = [];
   for (const b of bags) {
     const p = pinOf(b), xy = p && proj(p.at);
     if (!xy) continue;
-    const near = out.find((o) => o.country === p.country && Math.hypot(o.x - xy[0], o.y - xy[1]) < gap);
-    if (near) { near.bags.push(b); near.close ||= p.close; } else out.push({ country: p.country, x: xy[0], y: xy[1], bags: [b], close: p.close });
+    const near = out.find((o) => o.country === p.country && (!byRegion || o.region === p.region) && Math.hypot(o.x - xy[0], o.y - xy[1]) < gap);
+    if (near) { near.bags.push(b); near.close ||= p.close; } else out.push({ country: p.country, region: p.region, x: xy[0], y: xy[1], bags: [b], close: p.close });
   }
   return out;
 }
@@ -79,12 +79,12 @@ export function placeHeads(pins, w, h, r) {
 }
 
 /** The pins as SVG: a head with the number of bags, narrowing to a point on the place. Hollow when only the growing region is known. */
-export function drawPins(placed, r, label) {
+export function drawPins(placed, r, label, plain = false) { // plain: every pin filled, for the main map, where a region and a farm look the same
   const f = (v) => v.toFixed(1);
   return placed.map((p, i) => {
     const dx = p.x - p.hx, dy = p.y - p.hy, d = Math.max(r + 1, Math.hypot(dx, dy)), a = Math.atan2(dy, dx), q = Math.acos((r * 0.92) / d);
     const at = (t) => `${f(p.hx + r * Math.cos(t))} ${f(p.hy + r * Math.sin(t))}`, n = p.bags.length;
-    return `<g class="bagpin${p.close ? '' : ' loose'}" data-bagpin="${i}" role="button" tabindex="0" aria-label="${label(p)}"><circle class="hit" cx="${f(p.hx)}" cy="${f(p.hy)}" r="${r + 8}"/><path d="M${f(p.x)} ${f(p.y)}L${at(a - q)}A${r} ${r} 0 1 0 ${at(a + q)}Z"/>` +
-      (n > 1 ? `<text x="${f(p.hx)}" y="${f(p.hy + 4.6)}" text-anchor="middle">${n}</text>` : `<circle class="eye" cx="${f(p.hx)}" cy="${f(p.hy)}" r="${f(r * 0.32)}"/>`) + '</g>';
+    return `<g class="bagpin${p.close || plain ? '' : ' loose'}" data-bagpin="${i}" role="button" tabindex="0" aria-label="${label(p)}"><circle class="hit" cx="${f(p.hx)}" cy="${f(p.hy)}" r="${r + 8}"/><path d="M${f(p.x)} ${f(p.y)}L${at(a - q)}A${r} ${r} 0 1 0 ${at(a + q)}Z"/>` +
+      `<text x="${f(p.hx)}" y="${f(p.hy + 4.6)}" text-anchor="middle">${n}</text></g>`;
   }).join('');
 }

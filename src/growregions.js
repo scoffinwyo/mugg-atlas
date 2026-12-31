@@ -57,6 +57,13 @@ export function growExtent(g, focus = null) {
   return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2].map((v) => +v.toFixed(3));
 }
 
+/** One region with its neighbors around it: about twice as close as the whole country, at most four times, and never past the country's own frame. */
+export function nearExtent(g, at, whole) {
+  const [w, s, e, n] = whole, W = e - w, grow = growExtent(g), wide = Math.min(W, Math.max(2.2, W / 4, Math.min(W / 2, (grow[2] - grow[0]) * 1.5))), hw = wide / 2, hh = Math.min(n - s, wide * MAP_ASPECT) / 2;
+  const cx = Math.max(w + hw, Math.min(e - hw, at[0])), cy = Math.max(s + hh, Math.min(n - hh, at[1]));
+  return [cx - hw, cy - hh, cx + hw, cy + hh];
+}
+
 /** The growing region a bag comes from inside one country: its Region field first, then its name. Null when neither names one, or for a blend. */
 export function regionOfBag(b, country) {
   const g = GROW[country];

@@ -1,3 +1,4 @@
+import { today as localToday } from './day.js';
 // Shrink phone photos so many bags fit on the phone. Keeps full-size look at 1600px.
 export async function shrinkPhoto(file, maxSide = 1600, quality = 0.82) {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -63,7 +64,7 @@ export async function photoDate(file) {
       const m = ascii(hit.off, hit.count).match(/^(\d{4}):(\d{2}):(\d{2})/);
       if (!m || +m[1] < 2000) return null;
       const out = `${m[1]}-${m[2]}-${m[3]}`;
-      return out <= new Date().toISOString().slice(0, 10) ? out : null;
+      return out <= localToday() ? out : null;
     }
     if ((marker & 0xff00) !== 0xff00 || len < 2) break;
     o += 2 + len;
