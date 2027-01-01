@@ -63,7 +63,7 @@ const F = {
 };
 
 // World Coffee Research altitude bands for arabica: the closer to the equator, the higher coffee has to grow to stay cool.
-const bandFloor = (lat) => (Math.abs(lat) <= 5 ? [1000, 1200, 1600] : Math.abs(lat) <= 15 ? [700, 900, 1300] : [400, 700, 1000]);
+export const bandFloor = (lat) => (Math.abs(lat) <= 5 ? [1000, 1200, 1600] : Math.abs(lat) <= 15 ? [700, 900, 1300] : [400, 700, 1000]);
 /** What the height and latitude allow, in words. */
 function canGrow(lat, lo, hi, grown) {
   const [low, medium, high] = bandFloor(lat), mid = (lo + hi) / 2;

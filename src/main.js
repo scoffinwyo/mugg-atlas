@@ -13,8 +13,10 @@ import { onSchemeChange } from './theme.js';
 import { addSamples, addSampleShops } from './sample.js';
 import { shopArt } from './shopart.js';
 import { bagArt } from './bagart.js';
-import { VIEWS, SHOP_VIEWS, BELT_STOPS, featureRegion, CREDIT, SPAM, ELEV, OSM_ATTRIBUTION, neName, renderMap, renderCountryMap, renderShopsMap, prepareFeatures } from './map.js';
-import { mountainChart, harvestWheel } from './peekcharts.js';
+import { VIEWS, shortName, SHOP_VIEWS, BELT_STOPS, featureRegion, CREDIT, SPAM, ELEV, OSM_ATTRIBUTION, neName, renderMap, renderCountryMap, renderShopsMap, prepareFeatures } from './map.js';
+import { mountainChart, harvestWheel, rainChart, warmthChart, groundChart } from './peekcharts.js';
+import { groundOf, SOILS, TEMPS } from './ground.js';
+import { tasteOf, BRIGHT, BODY } from './regiontaste.js';
 import { PLACES, placeOf } from './placepages.js';
 import { GROW } from './growregions.js';
 import { renderBelt, beltAt, beltLon } from './belt.js';
@@ -855,6 +857,29 @@ const regionHref = (g, r) => `#/map/${g.slug}/${r.id}`;
 const spanText = (f) => `${f.about ? 'About ' : ''}${meters(f.lo)} to ${meters(f.hi)} masl`;
 const bagCount = (n) => `${n} Bag${n === 1 ? '' : 's'}`;
 
+const cite = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+/** Usual flavors, with how bright and how full the cup is. */
+function tasteBlock(g, r) {
+  const t = tasteOf(g.country, r.id);
+  if (!t) return null;
+  const scale = (label, n, words) => (n ? h('span', { class: 'taste-scale' }, h('span', {}, label), h('span', { class: 'taste-pips', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => h('i', { class: i <= n ? 'on' : '' }))), h('b', {}, words[n])) : null);
+  return h('span', { class: 'taste' }, h('span', { class: 'taste-words' }, t.flavors.join(', ')), h('span', { class: 'taste-scales' }, scale('Acidity', t.bright, BRIGHT), scale('Body', t.body, BODY)),
+    t.wide ? h('i', { class: 'peek-note' }, `Notes for ${shortName(g.country)} as a whole. Guides say little about this region.`) : null);
+}
+
+/** Five small pictures of a region, each with its own note: height, harvest, rain, warmth, ground. */
+function regionCharts(g, r, f, c, color) {
+  const w = groundOf(g.country, r.id, c.months), pic = (svg) => { const d = h('span', { class: 'peek-pic' }); d.innerHTML = svg; return d; }, note = (t) => h('i', { class: 'peek-note' }, t);
+  const busiest = c.months && c.months.reduce((p, m) => (c.picking[m] > c.picking[p] ? m : p)), also = c.months && c.picking[busiest] - 1;
+  return [
+    h('span', { class: 'pc-height' }, pic(mountainChart({ lo: f.lo, hi: f.hi, mid: c.mid, mids: c.mids, color })), h('b', {}, spanText(f)), h('span', {}, w.height), note('Each dot is a growing region.')),
+    h('span', { class: 'pc-harvest' }, pic(harvestWheel({ picking: c.picking, months: c.months, color })), h('b', {}, f.harvest), also ? h('span', {}, `${also} others pick in ${new Date(2026, busiest, 1).toLocaleDateString('en-US', { month: 'long' })}`) : null, note('Longer slices: more regions picking.')),
+    h('span', { class: 'pc-rain' }, pic(rainChart({ rain: w.rain, months: c.months, color })), h('b', {}, w.rainy), h('span', {}, w.drying), note(c.months ? 'Taller bars: more rain. Colored: harvest.' : 'Taller bars: more rain.')),
+    h('span', { class: 'pc-warmth' }, pic(warmthChart({ temp: w.temp, temps: TEMPS, color })), h('b', {}, `${Math.round(w.temp)}°C (${Math.round(w.temp * 1.8 + 32)}°F)`), h('span', {}, w.warmth), note('Shaded: best for arabica.')),
+    h('span', { class: 'pc-ground' }, pic(groundChart({ soil: SOILS[w.soil], volcano: w.volcano })), h('span', {}, h('b', {}, w.soilName), h('span', {}, w.soilText), w.volcano ? h('span', { class: 'pc-volcano' }, w.volcano[1] < 3 ? `On the slopes of ${w.volcano[0]}` : `${w.volcano[0]} is about ${w.volcano[1]} km away`) : null, note('Most likely soil, from a world model.')))
+  ];
+}
+
 /** The quick card over a map. A mouse shows it by hovering and a click opens the region; a finger shows it with one tap and opens the region with the next.
  *  find(event or element) gives { g, r, bags } or null; mark(hit or null) highlights it on the map. */
 function peekCard(area, frame, find, mark, leave, spot) {
@@ -866,19 +891,15 @@ function peekCard(area, frame, find, mark, leave, spot) {
     now = hit;
     const { g, r, bags } = hit, f = FACTS[g.country].get(r.id), photo = storyOf(g, r)?.photos[0], own = bags.find((b) => b.photos?.front), c = compare(g.country, r.id), color = regionColor(featureRegion(g.country));
     card.href = regionHref(g, r);
-    const chart = (svg) => { const d = h('span', { class: 'peek-pic' }); d.innerHTML = svg; return d; }, busiest = c.months && c.months.reduce((p, m) => (c.picking[m] > c.picking[p] ? m : p)), also = c.months && c.picking[busiest] - 1;
     card.replaceChildren(h('span', { class: 'peek-top' }, photo ? h('img', { src: photo.src, alt: '', style: photo.pos ? `object-position:${photo.pos}` : null }) : own ? h('img', { src: urlFor(own.photos.front), alt: '' }) : null,
       h('span', { class: 'peek-main' }, h('b', {}, r.name), h('span', {}, f.process), h('span', { class: `peek-bags${bags.length ? '' : ' none'}` }, bags.length ? bagCount(bags.length) : 'No bags yet')), h('span', { class: 'peek-go', 'aria-hidden': 'true' }, '›')),
-    h('span', { class: 'peek-charts' },
-      h('span', {}, chart(mountainChart({ lo: f.lo, hi: f.hi, mid: c.mid, mids: c.mids, color })), h('b', {}, spanText(f)), h('span', {}, c.altitude.split(', and')[0].replace(/\.$/, ''))),
-      h('span', {}, chart(harvestWheel({ picking: c.picking, months: c.months, color })), h('b', {}, f.harvest), also ? h('span', {}, `${also} others pick in ${new Date(2026, busiest, 1).toLocaleDateString('en-US', { month: 'long' })}`) : null)),
-    h('span', { class: 'peek-key' }, 'Each dot is a growing region. A longer slice means more regions pick that month.'));
+    tasteBlock(g, r), h('span', { class: 'peek-charts' }, regionCharts(g, r, f, c, color)));
     card.hidden = false; frame.classList.add('peeking'); mark(hit);
     // under the region when there is room on screen, else above it, so the region itself stays in view
     const box = frame.getBoundingClientRect(), at = spot(hit) || { left: box.left, right: box.right, top: y, bottom: y }, tall = card.offsetHeight, wide = card.offsetWidth, floor = innerHeight - (document.querySelector('nav')?.offsetHeight || 0) - 8;
     const below = at.bottom + 8, clear = [46, 6].map((gap) => at.top - gap - tall).find((v) => v >= 4), short = below + tall > floor && clear == null, top = below + tall <= floor || (short && finger) ? below : clear ?? Math.min(below, Math.max(4, floor - tall)); // 46 clears a pin, 6 just the name
     if (short && finger) scrollBy({ top: below + tall - floor, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); // no room either way: move the page up so both show
-    card.style.top = `${top - box.top}px`; card.style.left = `${Math.max(10, Math.min(box.width - wide - 10, (at.left + at.right) / 2 - box.left - wide / 2))}px`;
+    card.style.top = `${top - box.top}px`; card.style.left = `${Math.max(Math.min(10, 10 - box.left + (wide > box.width ? 0 : box.left)), Math.min(Math.max(box.width, wide > box.width ? innerWidth - box.left : 0) - wide - 10, (at.left + at.right) / 2 - box.left - wide / 2))}px`;
   };
   const open = (hit) => { leave(); go(regionHref(hit.g, hit.r)); };
   area.addEventListener('pointerdown', (e) => { finger = e.pointerType !== 'mouse'; });
@@ -951,11 +972,9 @@ async function countryMapView(slug, regionId) {
 async function regionView(g, r) {
   renderTabs('map');
   const mine = await countryBags(g), own = mine.inRegion.get(r.id) || [], map = await regionMap(g, mine, r.id), story = storyOf(g, r), f = FACTS[g.country].get(r.id), c = compare(g.country, r.id);
-  const color = regionColor(featureRegion(g.country)), pc = (v) => `${((v / ALT_TOP) * 100).toFixed(1)}%`, country = placeText(originLabel(g.country));
+  const color = regionColor(featureRegion(g.country)), country = placeText(originLabel(g.country));
   const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text), credit = (p) => h('small', {}, `${p.where}. Photo: `, out(p.page, p.by), ', ', p.license[1] ? out(p.license[1], p.license[0]) : p.license[0]);
   const row = (k, v, versus, chart) => (v ? [h('dt', {}, k), h('dd', {}, v, chart || null, versus ? h('span', { class: 'versus' }, versus) : null)] : []);
-  const strip = h('span', { class: 'altstrip', 'aria-hidden': 'true' }, h('span', { class: 'ticks' }, c.mids.map((m) => h('i', { style: `left:${pc(m)}` })), h('b', { style: `left:${pc(c.mid)};background:${color}` })), h('span', { class: 'ends' }, h('span', {}, '0'), h('span', {}, `${meters(ALT_TOP)} masl`)));
-  const most = Math.max(...c.picking), months = c.months && h('span', { class: 'monthbars', 'aria-hidden': 'true' }, c.picking.map((n, m) => h('span', {}, h('i', { style: `height:${Math.round((n / most) * 34)}px;${c.months.includes(m) ? `background:${color}` : ''}` }), 'JFMAMJJASOND'[m])));
   const fold = (title, ...kids) => h('details', { class: 'fold' }, h('summary', {}, title), kids);
   const list = STATIONS.filter((s) => s.country === g.country && s.region === r.id);
   const stations = list.length ? fold('Processing Stations',
@@ -972,7 +991,8 @@ async function regionView(g, r) {
     h('h2', { class: 'placeh frombagsh' }, own.length ? `${bagCount(own.length)} from Here` : 'Your Bags'),
     own.length ? h('div', { class: 'frombags', tabindex: '0', role: 'region', 'aria-label': 'Your bags from here' }, own.map((b) => h('a', { href: `#/bag/${b.id}` }, h('span', { class: 'frompic' }, b.photos?.front ? h('img', { src: urlFor(b.photos.front), alt: '' }) : bagArt(b)), h('b', {}, bagTitle(b)), b.roaster && b.name ? h('span', {}, b.roaster) : null))) : h('p', { class: 'hint' }, 'No bags from here yet.'),
     h('h2', { class: 'placeh' }, 'What Sets It Apart'), h('p', { class: 'placetext lead' }, f.note), h('ul', { class: 'apart' }, c.apart.map((t) => h('li', {}, t))),
-    h('dl', { class: 'ledger placefacts regionfacts' }, row('Altitude', spanText(f), c.apart.includes(c.altitude) ? null : c.altitude, strip), row('Harvest', f.harvest, months ? 'Taller bars mean more regions are picking that month. Colored bars are this region.' : null, months)),
+    h('h2', { class: 'placeh' }, 'How It Usually Tastes'), h('div', { class: 'regiontaste' }, tasteBlock(g, r)),
+    h('h2', { class: 'placeh' }, 'Height, Climate and Soil'), h('div', { class: 'peek-charts onpage' }, regionCharts(g, r, f, c, color)),
     story ? h('h2', { class: 'placeh' }, story.photosTitle) : null, story ? h('p', { class: 'placetext' }, story.about) : null,
     story ? h('div', { class: 'placephotos', tabindex: '0', role: 'region', 'aria-label': 'Photos. Scroll sideways to see more.' }, story.photos.map((p) => h('figure', {}, h('img', { src: p.src, alt: p.alt, loading: 'lazy', style: p.pos ? `object-position:${p.pos}` : null }), h('figcaption', {}, h('b', {}, p.title), h('span', {}, p.text), credit(p))))) : null,
     h('h2', { class: 'placeh' }, 'Where It Is'), h('div', { class: 'mapwrap' }, map.frame),
@@ -1005,6 +1025,8 @@ async function mapView() {
   if (mode === 'shops') {
     return shopsMapView(seg);
   }
+
+  await document.fonts.load('500 20px Petrona').catch(() => {}); // country names are measured before they are placed
 
   // one tall strip along the coffee belt: it fills the screen, and swiping sideways travels from region to region
   let at = Math.max(0, BELT_STOPS.findIndex((v) => v.id === sessionStorage.getItem('mapView'))), belt;
@@ -1541,7 +1563,9 @@ async function settingsView() {
       h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Region altitudes, varieties and harvests are typical figures gathered from importer, roaster and coffee board guides. “About” marks an altitude with no published figure for that exact region. Processing stations: roaster and importer pages, and ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, OSM_ATTRIBUTION), '.'),
       h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Pins stand at the farm, station, town or region a bag names, as roasters, importers and Cup of Excellence describe it. Farms are placed at their nearest town or district. Town positions ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap contributors'), '.'),
       h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Growing areas on the Map: ', h('a', { href: SPAM.source, target: '_blank', rel: 'noopener' }, SPAM.citation), ', used under ', h('a', { href: SPAM.license, target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), '. Arabica and robusta were combined, places too high or too low for coffee were taken out, and the areas holding about 80% of each country’s remaining coffee were kept and simplified. That leaves none for a few places, such as Hawaii, Panama, Bolivia and Cuba, so those are colored whole.'),
-      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Mountains and heights: ', h('a', { href: ELEV.source, target: '_blank', rel: 'noopener' }, ELEV.citation), '. Not for navigation. Photos on region pages are credited under each one; some are cropped and all are made smaller.')));
+      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Mountains and heights: ', h('a', { href: ELEV.source, target: '_blank', rel: 'noopener' }, ELEV.citation), '. Not for navigation. Peak names and heights: Wikidata. Photos on region pages are credited under each one; some are cropped and all are made smaller.'),
+      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Region climate and soil: temperatures from ', cite('https://doi.org/10.16904/envidat.228', 'CHELSA V2.1'), ', rain season from CHELSA and ', cite('https://power.larc.nasa.gov/', 'NASA POWER'), ', soil types from ', cite('https://soilgrids.org/', 'SoilGrids 2.0 by ISRIC'), ', used under ', cite(SPAM.license, 'CC BY 4.0'), ', volcanoes from Wikidata. Each figure is sampled at several points at coffee-growing height and simplified. Tasting notes summarize importer, roaster, coffee board and reviewer guides. Any one bag can differ.'),
+      h('p', { class: 'about', style: 'margin:10px 0 0' }, 'Typefaces: Petrona and Figtree, both under the SIL Open Font License.')));
 }
 
 /* ---------- router ---------- */

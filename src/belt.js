@@ -1,6 +1,7 @@
 // The main map: the coffee belt drawn tall enough to fill a phone screen, with growing regions named and a pin for every bag. Swipe sideways to travel.
 import { geoArea, geoPath } from 'd3-geo';
-import { BELT, BELT_RELIEF, extentPoints, reliefImage, soften, mixHex, shortName, labelPoint, esc, featureRegion, renderHawaiiInset } from './map.js';
+import { BELT, BELT_RELIEF, extentPoints, reliefImage, soften, mixHex, shortName, labelPoint, esc, featureRegion, renderHawaiiInset, peakMark, PEAK_STEPS } from './map.js';
+import { PEAKS } from './peaks.js';
 import { GROW } from './growregions.js';
 import { regionColor, isNotCountry } from './charts.js';
 import { palette } from './theme.js';
@@ -25,7 +26,7 @@ export const beltAt = (lon, width) => ((lon - W0) / (E0 - W0)) * width;
 export const beltLon = (x, width) => W0 + (x / width) * (E0 - W0);
 
 // Country names are serif capitals, sized to the country's real area: Brazil is more than twice the size of Rwanda.
-const SERIF = 'ui-serif, "New York", Georgia, serif', TRACK = 0.07, widths = {};
+const SERIF = 'Petrona, ui-serif, Georgia, serif', TRACK = 0.07, widths = {};
 let pen;
 /** Width of a country name, as a multiple of its type size (measured, since the serif differs from phone to phone). */
 const nameWidth = (text) => (widths[text] ??= (() => {
@@ -169,7 +170,20 @@ export function renderBelt(features, areas, reliefSrc, counts, bags, height, zoo
   named.filter((r) => rank(r) === 1).sort((a, b) => KNOWN.indexOf(a.key) - KNOWN.indexOf(b.key)).forEach((r) => region(r, NEAR));
   if (zoom > 2) named.filter((r) => rank(r) === 2).forEach((r) => region(r, NEAR));
 
+  // famous peaks take the room that is left: a few from far out, more with each zoom
+  let tops = '';
+  for (const r of zoom > 2 ? named : named.filter((q) => rank(q) < 2)) taken.push({ x0: r.xy[0] - 4, x1: r.xy[0] + 4, y0: r.xy[1] - 4, y1: r.xy[1] + 4 });
+  const seat = ([x, y]) => ({ x0: x - 5, x1: x + 5, y0: y - 5, y1: y + 4 });
+  for (const [name, lon, lat, m, tier] of PEAKS) {
+    const p = proj([lon, lat]);
+    if (!p || (tier === 1 && far) || (tier === 2 && zoom <= 2)) continue;
+    const xy = PEAK_STEPS.map(([a, b]) => [p[0] + a, p[1] + b]).find((q) => free(seat(q), -99, -99));
+    if (!xy) continue;
+    const high = `${m.toLocaleString('en-US')} m`, text = `${name} ${high}`, one = put(xy, text, 12.2, 8, 7), t = one || put(xy, '', 12, 7, 7, Math.max(name.length, 7) * 6.9 + 4, null, 15);
+    if (t) { taken.push(seat(xy)); tops += peakMark(xy, t, one ? [text] : [name, high]); }
+  }
+
   const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Map of the coffee belt" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${land}${reliefImage({ src: reliefSrc, bounds: BELT_RELIEF }, proj)}${spots}<path class="edges" d="${edges}"/>` +
-    `${renderHawaiiInset(features, counts, inset, areas)}${regions}${countries}${drawPins(pins, PIN, (p) => `${shortName(p.country)}, ${p.bags.length} bag${p.bags.length > 1 ? 's' : ''}`, true)}</svg>`;
+    `${renderHawaiiInset(features, counts, inset, areas)}${tops}${regions}${countries}${drawPins(pins, PIN, (p) => `${shortName(p.country)}, ${p.bags.length} bag${p.bags.length > 1 ? 's' : ''}`, true)}</svg>`;
   return { svg, pins, labels, width, proj };
 }

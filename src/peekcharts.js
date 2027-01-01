@@ -27,3 +27,30 @@ export function harvestWheel({ picking, months, color }) {
       `<text class="pk-t${on ? ' on' : ''}" text-anchor="middle" x="${f1(65 + 57 * Math.sin(m * step))}" y="${f1(69.3 - 57 * Math.cos(m * step))}">${'JFMAMJJASOND'[m]}</text>`;
   }).join('')}</svg>`;
 }
+
+/** Rain through the year, January first, each month against the wettest. Colored months are this region's harvest. */
+export function rainChart({ rain, months, color }) {
+  return `<svg viewBox="0 0 208 96" aria-hidden="true">${rain.map((v, m) => { const on = months?.includes(m), t = Math.max(3, (v / 100) * 70), x = 2 + m * 17.2;
+    return `<rect class="pk-rain" x="${f1(x)}" y="${f1(76 - t)}" width="13" height="${f1(t)}" rx="3"${on ? ` style="fill:${color}"` : ''}/><text class="pk-t${on ? ' on' : ''}" text-anchor="middle" x="${f1(x + 6.5)}" y="92">${'JFMAMJJASOND'[m]}</text>`; }).join('')}</svg>`;
+}
+
+/** Average temperature on a scale from 15 to 26 degrees. Each dot is a region; the pale band is what arabica likes best. */
+export function warmthChart({ temp, temps, color }) {
+  const y = (t) => 92 - ((t - 15) / 11) * 88, rows = new Map();
+  for (const t of temps) { const k = Math.round(t * 2) / 2; rows.set(k, (rows.get(k) || 0) + 1); }
+  const step = Math.min(4.7, 68 / (Math.max(...rows.values()) - 1)); // the longest row still fits
+  let dots = '';
+  for (const [t, n] of rows) for (let i = 0; i < n; i++) dots += `<circle cx="${f1(58 + i * step)}" cy="${f1(y(t))}" r="1.55"/>`;
+  return `<svg viewBox="0 0 130 96" aria-hidden="true"><rect class="pk-comfort" x="32" width="98" y="${f1(y(22))}" height="${f1(y(18) - y(22))}" rx="5"/>${[18, 22].map((t) => `<text class="pk-t" x="0" y="${f1(y(t) + 4.5)}">${t}°</text>`).join('')}` +
+    `<g class="pk-dots">${dots}</g><circle class="pk-me" cx="43" cy="${f1(y(temp))}" r="5.5" style="fill:${color}"/></svg>`;
+}
+
+/** A slice through the ground: soil down to rock, with a volcano on the skyline when there is one nearby (larger when closer). */
+export function groundChart({ soil, volcano }) {
+  const base = 40, rock = base + 10 + soil.deep * 36, tall = volcano ? 34 - Math.min(18, volcano[1] / 3) : 0, x = 74, w = tall * 1.35;
+  const roots = [[0, 1], [-7, 0.75], [7, 0.8]].map(([dx, k]) => `M28 ${base}q${dx * 0.3} ${f1((rock - base) * k * 0.5)} ${dx} ${f1((rock - base - 3) * k)}`).join('');
+  return `<svg viewBox="0 0 112 96" aria-hidden="true"><defs><clipPath id="pk-soil"><rect width="112" height="96" rx="9"/></clipPath></defs><g clip-path="url(#pk-soil)"><rect class="pk-sky" width="112" height="96"/>` +
+    (volcano ? `<path class="pk-front" d="M${f1(x - w)} ${base}L${x - 5} ${f1(base - tall)}Q${x} ${f1(base - tall + 4)} ${x + 5} ${f1(base - tall)}L${f1(x + w)} ${base}Z"/><path class="pk-lava" d="M${x - 5} ${f1(base - tall)}Q${x} ${f1(base - tall + 4)} ${x + 5} ${f1(base - tall)}L${x + 2} ${f1(base - tall + 9)}L${x - 1} ${f1(base - tall + 6)}L${x - 4} ${f1(base - tall + 8)}Z"/>` : '') +
+    `<rect class="pk-rock" y="${base}" width="112" height="60"/><path style="fill:${soil.low}" d="M0 ${base}H112V${f1(rock - 3)}Q84 ${f1(rock + 5)} 56 ${f1(rock)}T0 ${f1(rock + 1)}Z"/><rect style="fill:${soil.top}" y="${base}" width="112" height="${f1(Math.min(11, rock - base - 3))}"/>` +
+    `<path class="pk-root" d="${roots}"/><path class="pk-root" d="M28 ${base}V26"/><path class="pk-leaf" d="M28 31q-11 1-13-8q11-1 13 8ZM28 27q0-10 11-12q1 11-11 12Z"/></g></svg>`;
+}

@@ -3,6 +3,7 @@ import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentr
 import { GROW, nearExtent } from './growregions.js';
 import WHOLE from './geo/country-extents.json';
 import NEAR from './geo/near-extents.json';
+import { PEAKS } from './peaks.js';
 import { groupPins, placeHeads, drawPins, pinOf } from './pins.js';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
 import { regionOf, regionColor, inkOn, isNotCountry } from './charts.js';
@@ -312,8 +313,8 @@ export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 
   for (const p of pins) { placed.push({ x0: p.hx - 13, x1: p.hx + 13, y0: p.hy - 13, y1: p.hy + 13 }); for (const t of [0.35, 0.7, 1]) { const x = p.hx + (p.x - p.hx) * t, y = p.hy + (p.y - p.hy) * t; placed.push({ pin: 1, x0: x - 4, x1: x + 4, y0: y - 4, y1: y + 4 }); } }
   const free = (x, id) => x.x0 >= 4 && x.x1 <= width - 4 && x.y0 >= 4 && x.y1 <= height - 4 && !placed.some((p) => p.id !== id && x.x0 < p.x1 && x.x1 > p.x0 && x.y0 < p.y1 && x.y1 > p.y0);
   const AROUND = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -0.8], [1, 0.8], [-1, -0.8], [-1, 0.8], [1, -0.4], [1, 0.4], [-1, -0.4], [-1, 0.4], [0.5, -1], [0.5, 1], [-0.5, -1], [-0.5, 1]];
-  const put = (id, [x, y], text, size, gap, fars = [0, 4, 9, 14], dirs = AROUND) => {
-    const tw = text.length * size * 0.57 + 3, hh = size * 0.62;
+  const put = (id, [x, y], text, size, gap, fars = [0, 4, 9, 14], dirs = AROUND, rows = 1) => {
+    const tw = text.length * size * 0.57 + 3, hh = size * 0.62 * rows;
     for (const far of fars) for (const [ax, ay] of dirs) { // close by or not at all: no lines
       const r = gap + far, px = x + ax * r, py = y + ay * (ax ? r : r + hh - 2), x0 = ax > 0 ? px : ax < 0 ? px - tw : px - tw / 2, box = { x0, x1: x0 + tw, y0: py - hh, y1: py + hh };
       if (!free(box, id)) continue;
@@ -347,7 +348,20 @@ export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 
     const t = put('capital', c, g.capital.name, 14, 10, [0, 4, 9, 14], [[0.7, -0.9], [-0.7, -0.9], ...AROUND]); // top right of its star, else top left, else wherever is clear
     cap = `<path class="pm-capital" d="${starPath(...c)}"/>${t ? `<text class="lab out pm-cityname" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(g.capital.name)}</text>` : ''}`;
   }
-  const svg = `<svg viewBox="0 0 ${width} ${height}" class="${chosen ? 'close' : ''}" role="group" aria-label="${esc(shortName(g.country))}, growing regions" xmlns="http://www.w3.org/2000/svg"><defs>${clips}</defs><rect class="sea" width="${width}" height="${height}"/>${land}${reliefImage(chosen && nearSrc ? { src: nearSrc, bounds: NEAR[g.slug] } : { src: reliefSrc, bounds: whole }, proj)}${spots}<path class="edges" d="${edges}"/>${cap}${marks}${squares}${drawPins(pins, PIN, (p) => `${p.bags.length} bag${p.bags.length > 1 ? 's' : ''} from ${esc(pinOf(p.bags[0]).where)}`)}</svg>`;
+  // famous peaks go in last, only where there is still room for the name
+  const ownLand = features.find((f) => f.properties.NAME_EN === g.country); let tops = '', topCount = 0;
+  for (const [name, lon, lat, m, tier, mine] of PEAKS.map((p) => [...p, ownLand ? geoContains(ownLand, [p[1], p[2]]) : false]).sort((p, q) => q[5] - p[5])) { // this country's own first
+    let xy = proj([lon, lat]);
+    if (!xy || topCount >= 7 || (!mine && (tier === 2 || topCount > 3)) || xy[0] < 8 || xy[0] > width - 8 || xy[1] < 8 || xy[1] > height - 8) continue;
+    const seat = ([x, y]) => ({ id: `pk-${name}`, x0: x - 5, x1: x + 5, y0: y - 5, y1: y + 4 }), [px, py] = xy;
+    if (tier < 2) xy = PEAK_STEPS.map(([a, b]) => [px + a, py + b]).find((q) => free(seat(q))) || xy; // a region's dot may be on top of it: step just aside
+    const spot = seat(xy);
+    if (!free(spot)) continue;
+    const high = `${m.toLocaleString('en-US')} m`, one = put(spot.id, xy, `${name} ${high}`, 12.2, 8, [0, 4]), t = one || put(spot.id, xy, name.length > 7 ? name : high, 12, 7, [0, 4, 9, 14], AROUND, 2); // on two lines where one is too long
+    if (!t) continue;
+    placed.push(spot); topCount++; tops += peakMark(xy, t, one ? [`${name} ${high}`] : [name, high]);
+  }
+  const svg = `<svg viewBox="0 0 ${width} ${height}" class="${chosen ? 'close' : ''}" role="group" aria-label="${esc(shortName(g.country))}, growing regions" xmlns="http://www.w3.org/2000/svg"><defs>${clips}</defs><rect class="sea" width="${width}" height="${height}"/>${land}${reliefImage(chosen && nearSrc ? { src: nearSrc, bounds: NEAR[g.slug] } : { src: reliefSrc, bounds: whole }, proj)}${spots}<path class="edges" d="${edges}"/>${tops}${cap}${marks}${squares}${drawPins(pins, PIN, (p) => `${p.bags.length} bag${p.bags.length > 1 ? 's' : ''} from ${esc(pinOf(p.bags[0]).where)}`)}</svg>`;
   return { svg, pins, unnamed: (marks.match(/class="gr[ "]/g) || []).length - (marks.match(/gr-name/g) || []).length, nearest: (x, y) => { const m = nearest([x, y]); return m.d < 48 ? m.r.id : null; } };
 }
 
@@ -405,6 +419,11 @@ export function renderShopsMap(view, features, shops, width = 360, maxHeight = 6
   const svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(view.title)} map" xmlns="http://www.w3.org/2000/svg"><rect class="sea" width="${width}" height="${height}"/>${land}${pins}${hits}</svg>`;
   return { svg, clusters, width, height };
 }
+
+/** Where a peak's triangle may stand, in pixels from its true place, when a dot is on top of it. */
+export const PEAK_STEPS = [[0, 0], [0, -6], [6, 0], [-6, 0], [0, 6], [5, -5], [-5, -5], [0, -10], [10, 0], [-10, 0], [0, 10]];
+/** A peak: a small triangle with its name and height in italics. */
+export const peakMark = ([x, y], t, rows) => `<g class="peak"><path d="M${x.toFixed(1)} ${(y - 5).toFixed(1)}l5 8.6h-10Z"/><text class="lab out pk-name" x="${t.x.toFixed(1)}" y="${(t.y + 4.4 - (rows.length - 1) * 7).toFixed(1)}" text-anchor="${t.anchor}">${rows.length > 1 ? rows.map((q, i) => `<tspan x="${t.x.toFixed(1)}"${i ? ' dy="14"' : ''}>${esc(q)}</tspan>`).join('') : esc(rows[0])}</text></g>`;
 
 /** A five-pointed star, the map symbol for a country's capital. */
 const starPath = (x, y, r = 6.5) => 'M' + Array.from({ length: 10 }, (_, i) => { const a = (Math.PI * i) / 5 - Math.PI / 2, q = i % 2 ? r * 0.42 : r; return `${(x + q * Math.cos(a)).toFixed(1)} ${(y + q * Math.sin(a)).toFixed(1)}`; }).join('L') + 'Z';
