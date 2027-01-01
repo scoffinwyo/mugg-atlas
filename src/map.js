@@ -1,13 +1,14 @@
 // One world map (Natural Earth projection) showing the coffee belt. Pure functions: data in, SVG string out.
-import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains } from 'd3-geo';
+import { geoPath, geoNaturalEarth1, geoAzimuthalEqualArea, geoMercator, geoCentroid, geoContains, geoDistance } from 'd3-geo';
 import { GROW, nearExtent } from './growregions.js';
 import WHOLE from './geo/country-extents.json';
 import NEAR from './geo/near-extents.json';
 import { PEAKS } from './peaks.js';
-import { groupPins, placeHeads, drawPins, pinOf } from './pins.js';
+import { groupPins, pinOf } from './pins.js';
+import { SEAS } from './seas.js';
 import { canonicalCountry, COUNTRY_LIST } from './countries.js';
 import { regionOf, regionColor, inkOn, isNotCountry } from './charts.js';
-import { palette, isDark } from './theme.js';
+import { palette, isDark, GROWN_COLOR } from './theme.js';
 
 export const CREDIT = 'Made with Natural Earth';
 // CC BY 4.0: name the source, link the license, say it was changed
@@ -104,7 +105,17 @@ export function extentPoints([w, s, e, n]) {
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Places that are not countries (set in italics on the map so they read as a different kind of thing).
-export const shortName = (n) => ({ 'Democratic Republic of the Congo': 'D.R.C.', "People's Republic of China": 'China', 'Republic of the Congo': 'Congo' }[n] || n);
+export const shortName = (n) => ({ 'Democratic Republic of the Congo': 'D.R.C.', "People's Republic of China": 'China', 'Republic of the Congo': 'Congo', 'United States of America': 'United States' }[n] || n);
+
+const SERIF = 'Petrona, ui-serif, Georgia, serif', TRACK = 0.07, widths = {};
+let pen;
+/** Width of a country name, as a multiple of its type size (measured, since the serif differs from phone to phone). */
+export const nameWidth = (text) => (widths[text] ??= (() => {
+  pen ??= globalThis.document?.createElement('canvas').getContext('2d');
+  if (!pen) return text.length * (0.74 + TRACK);
+  pen.font = `500 100px ${SERIF}`;
+  return pen.measureText(text).width / 100 + text.length * TRACK;
+})());
 
 // Visual centre: centroid of the feature's largest polygon, so islands don't drag the label off.
 export function labelPoint(feature, path) {
@@ -273,7 +284,7 @@ export function renderMap(view, features, counts, width = 360, maxHeight = 600, 
 
 const HAWAII_EXTENT = [-160.6, 18.8, -154.7, 22.4];
 /** A framed mini-map of Hawaii (its own scale), since Hawaii is far from Latin America and too small to see at this zoom. */
-export function renderHawaiiInset(features, counts, box, areas) {
+export function renderHawaiiInset(features, counts, box, areas, quiet = false) { // quiet: the name alone, no count
   const f = features.find((q) => q.properties.NAME_EN === 'Hawaii');
   if (!f) return '';
   const n = counts.get('Hawaii') || 0, k = classFor(n);
@@ -282,36 +293,76 @@ export function renderHawaiiInset(features, counts, box, areas) {
   const id = 'hi-clip';
   return `<g transform="translate(${box.x} ${box.y})"><rect class="sea inset-frame" width="${box.w}" height="${box.h}" rx="6"/>` +
     `<clipPath id="${id}"><rect width="${box.w}" height="${box.h}" rx="6"/></clipPath><g clip-path="url(#${id})"><path d="${d}" class="land k${k}${n ? '' : ' grow'}"${n ? ` style="fill:${areas ? regionColor(featureRegion('Hawaii')) : rampFor(featureRegion('Hawaii'))[k - 1]}"` : ''}${n ? ` data-country="Hawaii" tabindex="0" role="button" aria-label="US (Hawaii), ${n} bag${n > 1 ? 's' : ''}"` : ''}/></g>` +
-    `<text x="8" y="14" class="lab inset-title"><tspan class="cn">US</tspan> (<tspan class="nc">Hawaii</tspan>)</text>${n ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
+    `<text x="8" y="14" class="lab inset-title"><tspan class="cn">US</tspan> (<tspan class="nc">Hawaii</tspan>)</text>${n && !quiet ? `<text x="${box.w - 8}" y="${box.h - 8}" class="lab num t0" text-anchor="end">${n}</text>` : ''}` +
     `<rect class="hit" x="0" y="0" width="${box.w}" height="${box.h}" data-country="Hawaii" role="button" tabindex="0" aria-label="US (Hawaii), ${n} bag${n === 1 ? '' : 's'}"/></g>`;
 }
 
-/** One country zoomed in to its growing regions. Each region is a labeled target; the number is his bags from there. */
-export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 346, pick = null, stations = [], bags = [], nearSrc = null) {
-  const drawn = stations.filter((q) => q.at), chosen = g.regions.find((r) => r.id === pick), whole = WHOLE[g.slug];
-  const [w, s, e, n] = chosen ? nearExtent(g, chosen.at, whole) : whole, pts = extentPoints([w, s, e, n]), base = () => geoMercator().rotate([-(w + e) / 2, 0]);
-  const b = geoPath(base().fitWidth(1000, pts)).bounds(pts), height = Math.round((width * (b[1][1] - b[0][1])) / (b[1][0] - b[0][0]));
-  const proj = base().fitExtent([[0, 0], [width, height]], pts).clipExtent([[0, 0], [width, height]]), path = geoPath(proj), full = regionColor(featureRegion(g.country));
+/** The land of one country, without the far-off islands its map leaves out. */
+function countryLand(g, features) {
+  const f = features.find((q) => q.properties.NAME_EN === g.country), [w, s, e, n] = WHOLE[g.slug], parts = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  return { mid: (w + e) / 2, shape: { type: 'MultiPolygon', coordinates: parts.filter((c) => { const [x, y] = geoCentroid({ type: 'Polygon', coordinates: c }); return x > w && x < e && y > s && y < n; }) } };
+}
+
+/** A country's outline alone, for the top of its page, with its growing areas marked. */
+export function countryShape(g, features, areas, most = 110, tall = 92) {
+  const { mid, shape } = countryLand(g, features), base = () => geoMercator().rotate([-mid, 0]), [[x0, y0], [x1, y1]] = geoPath(base().fitWidth(200, shape)).bounds(shape), k = Math.min(most / (x1 - x0), tall / (y1 - y0)), width = Math.round((x1 - x0) * k), height = Math.round((y1 - y0) * k);
+  const path = geoPath(base().fitExtent([[1, 1], [width - 1, height - 1]], shape)), d = path(shape);
+  return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true"><defs><clipPath id="shape-in"><path d="${d}"/></clipPath></defs><path class="sh-land" d="${d}"/>${areas[g.country] ? `<path class="sh-grown" clip-path="url(#shape-in)" d="${soften(path({ type: 'MultiPolygon', coordinates: areas[g.country] }))}"/>` : ''}</svg>`;
+}
+
+/** A round distance that fits in `most` pixels: { km, px }. */
+function scaleFor(proj, width, height, most) {
+  const a = proj.invert([width / 2 - 50, height / 2]), b = proj.invert([width / 2 + 50, height / 2]), perPx = (geoDistance(a, b) * 6371) / 100;
+  const km = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1].find((k) => k / perPx <= most) || 1;
+  return { km, px: km / perPx };
+}
+
+/** One country and its growing regions. `pick`: the region a region page is about, drawn up close with its neighbors, which are named and can be opened. Without it, the country floats alone. */
+export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 346, { pick = null, stations = [], bags = [], nearSrc = null } = {}) {
+  const drawn = stations.filter((q) => q.at), chosen = g.regions.find((r) => r.id === pick), whole = WHOLE[g.slug], solo = !chosen, own = solo && countryLand(g, features), full = GROWN_COLOR;
+  const [w, s, e, n] = chosen ? nearExtent(g, chosen.at, whole) : whole, pts = solo ? own.shape : extentPoints([w, s, e, n]), base = () => geoMercator().rotate([-(w + e) / 2, 0]);
+  const b = geoPath(base().fitWidth(1000, pts)).bounds(pts), natural = Math.round((width * (b[1][1] - b[0][1])) / (b[1][0] - b[0][0])), TALLEST = 440, FLAT = 190; // a flat country gets room under it for its labels and scale
+  const height = !solo ? natural : natural < FLAT ? natural + 34 : Math.min(natural, TALLEST), edge = solo ? 3 : 0;
+  const fitted = base().fitExtent([[edge, edge], [width - edge, (solo && natural < FLAT ? natural : height) - edge]], pts), proj = solo ? fitted : fitted.clipExtent([[0, 0], [width, height]]), path = geoPath(proj);
   const at = g.regions.map((r) => ({ ...r, n: counts.get(r.id) || 0, xy: proj(r.at) })).filter((r) => r.xy && r.xy[0] > 6 && r.xy[0] < width - 6 && r.xy[1] > 6 && r.xy[1] < height - 6);
   const nearest = ([x, y]) => at.reduce((m, r) => { const d = Math.hypot(r.xy[0] - x, r.xy[1] - y); return d < m.d ? { r, d } : m; }, { d: Infinity });
   let land = '', spots = '', edges = '', clips = '';
-  for (const f of features) {
-    const d = path(f), name = f.properties.NAME_EN, here = name === g.country;
+  const others = [], lands = []; // lands: every shoreline and border on screen, to tell water from land
+  for (const f of solo ? [{ properties: { NAME_EN: g.country }, geometry: own.shape, type: 'Feature' }] : features) {
+    const d = path(f), name = f.properties.NAME_EN, here = name === g.country, opens = !here && GROW[name] && name !== 'Hawaii';
     if (!d) continue;
-    const own = areas[name] ? `gc${clips.length}` : ''; // growing areas come in coarse blocks, so each country's are cut off at its border and shore
-    if (own) { clips += `<clipPath id="${own}"><path d="${d}"/></clipPath>`; spots += `<g clip-path="url(#${own})">`; }
-    land += `<path class="land" d="${d}"${here ? ` style="fill:${mixHex(full, palette().land, 0.13)}"` : ''}/>`; edges += d;
+    const clip = areas[name] || solo ? `gc${clips.length}` : ''; // growing areas come in coarse blocks, so each country's are cut off at its border and shore
+    if (clip) { clips += `<clipPath id="${clip}"><path d="${d}"/></clipPath>`; spots += `<g clip-path="url(#${clip})">`; }
+    land += `<path class="land${opens ? ' next' : ''}"${opens ? ` data-open="${GROW[name].slug}"` : ''} d="${d}"${here ? ` style="fill:${mixHex(full, palette().land, 0.13)}"` : ''}/>`; edges += d;
     for (const poly of areas[name] || []) {
-      const shape = { type: 'Polygon', coordinates: poly }, q = path(shape);
-      if (q) spots += here ? `<path class="grown own" data-near="${nearest(path.centroid(shape)).r.id}" d="${soften(q, 10)}" style="fill:${full};stroke:${full}"/>` : `<path class="grown" d="${soften(q, 10)}"/>`;
+      const shape = { type: 'Polygon', coordinates: poly }, q = path(shape), mid = q && nearest(path.centroid(shape)).r;
+      if (q) spots += here && mid ? `<path class="grown own" data-near="${mid.id}" d="${soften(q, 10)}" style="fill:${full};stroke:${full}"/>` : `<path class="grown" d="${soften(q, 10)}"${here ? ` style="fill:${full};stroke:${full}"` : ''}/>`;
     }
-    if (own) spots += '</g>';
+    if (clip) spots += '</g>';
+    for (const c of f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) {
+      const ring = c[0].map((q) => proj(q)).filter(Boolean); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const [u, v] of ring) { x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
+      if (x1 > 0 && x0 < width && y1 > 0 && y0 < height) lands.push({ name, ring, x0, x1, y0, y1 });
+    }
+    if (!here) others.push({ name, opens, area: path.area(f), box: path.bounds(f) });
   }
-  // names: bags first, each on the first side with room
-  const PIN = 11, pins = placeHeads(groupPins(bags, proj, chosen ? 9 : 14, true).filter((p) => p.x > 4 && p.x < width - 4 && p.y > 4 && p.y < height - 4), width, height, PIN);
+  const landAt = (x, y) => lands.find((l) => x > l.x0 && x < l.x1 && y > l.y0 && y < l.y1 && inRing(l.ring, x, y))?.name;
+  const fix = (v) => v.toFixed(1);
   const placed = at.map((r) => { const q = 5; return { id: r.id, x0: r.xy[0] - q, x1: r.xy[0] + q, y0: r.xy[1] - q, y1: r.xy[1] + q }; });
-  for (const p of pins) { placed.push({ x0: p.hx - 13, x1: p.hx + 13, y0: p.hy - 13, y1: p.hy + 13 }); for (const t of [0.35, 0.7, 1]) { const x = p.hx + (p.x - p.hx) * t, y = p.hy + (p.y - p.hy) * t; placed.push({ pin: 1, x0: x - 4, x1: x + 4, y0: y - 4, y1: y + 4 }); } }
-  const free = (x, id) => x.x0 >= 4 && x.x1 <= width - 4 && x.y0 >= 4 && x.y1 <= height - 4 && !placed.some((p) => p.id !== id && x.x0 < p.x1 && x.x1 > p.x0 && x.y0 < p.y1 && x.y1 > p.y0);
+  const free = (x, id) => x.x0 >= 4 && x.x1 <= width - 4 && x.y0 >= 4 && x.y1 <= height - 4 && !placed.some((p) => (p.id == null || p.id !== id) && x.x0 < p.x1 && x.x1 > p.x0 && x.y0 < p.y1 && x.y1 > p.y0);
+
+  // the scale bar takes a corner first: one with no region under it, and over water if there is one
+  const sc = scaleFor(proj, width, height, Math.min(110, width * 0.26)), said = `${sc.km.toLocaleString('en-US')} km`, sw = Math.max(sc.px, said.length * 6.6) + 4, sh = 25;
+  const star = g.capital && proj(g.capital.at), starIn = star && star[0] > 8 && star[0] < width - 8 && star[1] > 8 && star[1] < height - 8;
+  const corners = [[12, height - 10 - sh], [width - 12 - sw, height - 10 - sh], [12, 10], [width - 12 - sw, 10]].map(([x, y], i) => {
+    const box = { x0: x - 4, x1: x + sw + 4, y0: y - 4, y1: y + sh + 4 }; let dry = 0;
+    for (let u = 0; u <= 4; u++) for (const v of [0, 1]) { const q = landAt(x + (sw * u) / 4, y + sh * v); dry += q === g.country ? 2 : q ? 1 : 0; }
+    return { x, y, box, cost: dry + i * 1.5 + (at.some((r) => r.xy[0] > box.x0 - 14 && r.xy[0] < box.x1 + 14 && r.xy[1] > box.y0 - 12 && r.xy[1] < box.y1 + 12) ? 60 : 0) + (starIn && star[0] > box.x0 - 10 && star[0] < box.x1 + 10 && star[1] > box.y0 - 10 && star[1] < box.y1 + 10 ? 60 : 0) };
+  }).sort((p, q) => p.cost - q.cost)[0];
+  placed.push(corners.box);
+  const right = corners.x > width / 2, sx = right ? corners.x + sw - sc.px : corners.x;
+  const scale = `<g class="mapscale" aria-label="Scale: ${said}"><rect class="ms-halo" x="${fix(sx - 1.5)}" y="${fix(corners.y + 19.5)}" width="${fix(sc.px + 3)}" height="6" rx="3"/><rect x="${fix(sx)}" y="${fix(corners.y + 21)}" width="${fix(sc.px)}" height="3" rx="1.5"/><text class="lab out" x="${fix(right ? corners.x + sw : corners.x)}" y="${fix(corners.y + 13)}" text-anchor="${right ? 'end' : 'start'}">${said}</text></g>`;
+
   const AROUND = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -0.8], [1, 0.8], [-1, -0.8], [-1, 0.8], [1, -0.4], [1, 0.4], [-1, -0.4], [-1, 0.4], [0.5, -1], [0.5, 1], [-0.5, -1], [-0.5, 1]];
   const put = (id, [x, y], text, size, gap, fars = [0, 4, 9, 14], dirs = AROUND, rows = 1) => {
     const tw = text.length * size * 0.57 + 3, hh = size * 0.62 * rows;
@@ -323,10 +374,14 @@ export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 
     }
     return null;
   };
-  const fix = (v) => v.toFixed(1);
-  let marks = '', squares = '';
-  const star = g.capital && proj(g.capital.at), starIn = star && star[0] > 8 && star[0] < width - 8 && star[1] > 8 && star[1] < height - 8;
+  let marks = '', squares = '', dots = '';
   if (starIn) placed.push({ id: 'capital', x0: star[0] - 7, x1: star[0] + 7, y0: star[1] - 7, y1: star[1] + 7 });
+  // on a region's own page: a plain dot where each of his bags comes from, when its label says so exactly
+  const pins = chosen ? groupPins(bags, proj, 11, true).filter((p) => p.close && p.x > 6 && p.x < width - 6 && p.y > 6 && p.y < height - 6) : [];
+  pins.forEach((p, i) => {
+    placed.push({ id: 'bag', x0: p.x - 7, x1: p.x + 7, y0: p.y - 7, y1: p.y + 7 });
+    dots += `<g class="bagspot" data-bagpin="${i}" role="button" tabindex="0" aria-label="${p.bags.length} bag${p.bags.length > 1 ? 's' : ''}: ${esc(pinOf(p.bags[0]).where)}"><circle class="hit" cx="${fix(p.x)}" cy="${fix(p.y)}" r="17"/><circle class="bs" cx="${fix(p.x)}" cy="${fix(p.y)}" r="5.5"/></g>`;
+  });
   // stations: squares, one label for any that share a spot
   const spotsAt = [];
   for (const q of chosen ? drawn : []) { const xy = proj(q.at), near = spotsAt.find((o) => Math.hypot(o.xy[0] - xy[0], o.xy[1] - xy[1]) < 9); if (near) near.list.push(q); else spotsAt.push({ xy, list: [q] }); }
@@ -336,34 +391,91 @@ export function renderCountryMap(g, features, areas, reliefSrc, counts, width = 
     const [x, y] = o.xy, name = o.list.length > 2 ? `${o.list.length} Stations` : o.list.map((q) => q.name).join(', '), t = put(`s${i}`, o.xy, name, 13, 10);
     squares += `<g class="station${o.list.some((q) => q.mine) ? ' has' : ''}"><rect x="${fix(x - 5)}" y="${fix(y - 5)}" width="10" height="10" rx="2"/>${t ? `<text class="lab out st-name" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(name)}</text>` : ''}</g>`;
   }
-  for (const r of [...at].sort((p, q) => (q.id === pick) - (p.id === pick) || q.n - p.n)) {
-    const [x, y] = r.xy, t = r === mine ? mineAt : put(r.id, r.xy, r.name, r.n ? 14 : 13, 8);
-    marks += `<g class="gr${r.n ? ' has' : ''}" data-region="${r.id}" tabindex="0" role="button" aria-pressed="false" aria-label="${esc(r.name)}, ${r.n ? `${r.n} bag${r.n > 1 ? 's' : ''}` : 'no bags yet'}">` +
-      (r.id === pick && spotsAt.length ? '' : `<circle class="gr-dot" cx="${fix(x)}" cy="${fix(y)}" r="4"/>`) +
-      (t ? `<text class="lab out gr-name" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(r.name)}</text>` : '') + '</g>';
+  // regions: his own first. The number after a name is how many bags he has had from there.
+  const order = [...at].sort((p, q) => (q.id === pick) - (p.id === pick) || q.n - p.n), count = (r) => (r.n && r !== mine ? ` ${r.n}` : ''), before = placed.length, FANS = [...AROUND, [0.25, -1], [-0.25, -1], [0.25, 1], [-0.25, 1]];
+  let names, queue = order;
+  for (let go = 0; go < 8; go++) { // where regions crowd together, a name that found no room gets to go first on the next try
+    placed.length = before; names = new Map(queue.map((r) => [r, r === mine ? mineAt : put(r.id, r.xy, r.name + count(r), r.n ? 14 : 13, solo ? 6.5 : 8, solo ? [0, 3, 6, 10, 15] : undefined, solo ? FANS : AROUND)]));
+    const left = solo ? queue.filter((r) => !names.get(r)) : [];
+    if (!left.length) break;
+    queue = [...left, ...queue.filter((r) => names.get(r))];
+  }
+  for (const r of order) {
+    const [x, y] = r.xy, num = count(r), t = names.get(r);
+    marks += `<g class="gr${r.n ? ' has' : ''}" data-region="${r.id}" tabindex="0" role="button" aria-label="${esc(r.name)}, ${r.n ? `${r.n} bag${r.n > 1 ? 's' : ''}` : 'no bags yet'}">` +
+      (r.id === pick && (spotsAt.length || pins.length) ? '' : `<circle class="gr-dot" cx="${fix(x)}" cy="${fix(y)}" r="${solo ? (r.n ? 2.8 : 2.5) : r.n ? 5 : 4}"/>${solo ? `<circle class="hit" cx="${fix(x)}" cy="${fix(y)}" r="14"/>` : ''}`) +
+      (t ? `<text class="lab out gr-name" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(r.name)}${num ? `<tspan class="gr-n">${num}</tspan>` : ''}</text>` : '') + '</g>';
   }
   let cap = '';
-  const c = star;
   if (starIn) {
-    const t = put('capital', c, g.capital.name, 14, 10, [0, 4, 9, 14], [[0.7, -0.9], [-0.7, -0.9], ...AROUND]); // top right of its star, else top left, else wherever is clear
-    cap = `<path class="pm-capital" d="${starPath(...c)}"/>${t ? `<text class="lab out pm-cityname" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(g.capital.name)}</text>` : ''}`;
+    const t = !solo && put('capital', star, g.capital.name, 14, 10, [0, 4, 9, 14], [[0.7, -0.9], [-0.7, -0.9], ...AROUND]); // top right of its star, else top left, else wherever is clear
+    cap = `<path class="pm-capital" d="${starPath(...star)}"/>${t ? `<text class="lab out pm-cityname" x="${fix(t.x)}" y="${fix(t.y + 4.6)}" text-anchor="${t.anchor}">${esc(g.capital.name)}</text>` : ''}`;
   }
-  // famous peaks go in last, only where there is still room for the name
+  // neighbors: named inside the part of them that shows, and sized to it
+  let next = '';
+  const named = [];
+  for (const o of others.filter((q) => q.area > 420).sort((p, q) => q.area - p.area)) {
+    const most = Math.min(21, 9.5 + Math.sqrt(o.area) / 11), words = shortName(o.name).toUpperCase(), two = words.includes(' ') ? [words.slice(0, words.lastIndexOf(' ')), words.slice(words.lastIndexOf(' ') + 1)] : null;
+    let best = null;
+    for (let size = most; !best && size >= 10.5; size -= 0.75) for (const rows of two ? [[words], two] : [[words]]) {
+      const tw = Math.max(...rows.map(nameWidth)) * size + (o.opens ? size * 0.7 : 0), hh = size * 0.55 * rows.length, [[bx0, by0], [bx1, by1]] = o.box;
+      for (let cy = Math.max(by0, 0) + hh + 5; cy <= Math.min(by1, height) - hh - 5; cy += 6) for (let cx = Math.max(bx0, 0) + tw / 2 + 5; cx <= Math.min(bx1, width) - tw / 2 - 5; cx += 8) {
+        const box = { x0: cx - tw / 2, x1: cx + tw / 2, y0: cy - hh, y1: cy + hh };
+        if (![0, 0.33, 0.67, 1].every((u) => [box.y0, box.y1].every((v) => landAt(box.x0 + tw * u, v) === o.name)) || !free(box)) continue;
+        const off = Math.hypot(cx - (Math.max(bx0, 0) + Math.min(bx1, width)) / 2, cy - (Math.max(by0, 0) + Math.min(by1, height)) / 2);
+        if (!best || off < best.off) best = { cx, cy, rows, size, tw, box, off };
+      }
+      if (best) break;
+    }
+    if (!best) continue;
+    placed.push(best.box); named.push(o.name);
+    const { cx, cy, rows, size } = best, x = cx - (o.opens ? size * 0.35 : 0);
+    next += `<g class="nx${o.opens ? ' opens' : ''}"${o.opens ? ` data-open="${GROW[o.name].slug}" role="link" tabindex="0" aria-label="Go to ${esc(shortName(o.name))}"` : ''}><text class="lab out bl-country" style="font-size:${fix(size)}px" text-anchor="middle">${rows.map((q, i) => `<tspan x="${fix(x)}" y="${fix(cy + size * (0.35 + (i - (rows.length - 1) / 2) * 1.05))}">${esc(q)}${o.opens && i === rows.length - 1 ? '<tspan class="nx-go" dx="3">›</tspan>' : ''}</tspan>`).join('')}</text></g>`;
+  }
+  // seas and oceans, in open water only
+  let seas = '';
+  const flat = base().scale(proj.scale()).translate(proj.translate()); // the same map without its edges, so a sea can run past them
+  for (const sea of solo ? [] : SEAS) {
+    const lons = sea.ring.map((q) => q[0]), lats = sea.ring.map((q) => q[1]);
+    if (Math.min(...lons) > e || Math.max(...lons) < w || Math.min(...lats) > n || Math.max(...lats) < s) continue;
+    const ring = sea.ring.map((q) => flat(q)), xs = ring.map((q) => q[0]), ys = ring.map((q) => q[1]), x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(width, Math.max(...xs)), y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(height, Math.max(...ys));
+    if (x1 - x0 < 30 || y1 - y0 < 16) continue;
+    const big = Math.max(12, Math.min(16, 10.5 + Math.sqrt((x1 - x0) * (y1 - y0)) / 45)), cut = sea.name.lastIndexOf(' ', sea.name.length - 2);
+    let best = null;
+    for (const size of new Set([big, 12])) for (const rows of best ? [] : [[sea.name], [sea.name.slice(0, cut), sea.name.slice(cut + 1)]]) {
+      const tw = Math.max(...rows.map((q) => q.length)) * size * 0.52 + 6, hh = size * 0.6 * rows.length;
+      for (let cy = y0 + hh + 4; cy <= y1 - hh - 4; cy += 7) for (let cx = x0 + tw / 2 + 4; cx <= x1 - tw / 2 - 4; cx += 9) {
+        const box = { x0: cx - tw / 2, x1: cx + tw / 2, y0: cy - hh, y1: cy + hh };
+        if (!free(box) || ![0, 0.25, 0.5, 0.75, 1].every((u) => [box.y0, cy, box.y1].every((v) => inRing(ring, box.x0 + tw * u, v) && !landAt(box.x0 + tw * u, v)))) continue;
+        const off = Math.hypot(cx - (x0 + x1) / 2, cy - (y0 + y1) / 2);
+        if (!best || off < best.off) best = { cx, cy, rows, box, off, size };
+      }
+      if (best) break;
+    }
+    if (!best) continue;
+    const { size } = best;
+    placed.push(best.box);
+    seas += `<text class="seaname" style="font-size:${fix(size)}px" text-anchor="middle">${best.rows.map((q, i) => `<tspan x="${fix(best.cx)}" y="${fix(best.cy + size * (0.32 + (i - (best.rows.length - 1) / 2) * 1.15))}">${esc(q)}</tspan>`).join('')}</text>`;
+  }
+  // famous peaks go in last, only where there is still room for the name; their heights wait for the region pages
   const ownLand = features.find((f) => f.properties.NAME_EN === g.country); let tops = '', topCount = 0;
-  for (const [name, lon, lat, m, tier, mine] of PEAKS.map((p) => [...p, ownLand ? geoContains(ownLand, [p[1], p[2]]) : false]).sort((p, q) => q[5] - p[5])) { // this country's own first
+  for (const [name, lon, lat, m, tier, mine] of (solo ? [] : PEAKS).map((p) => [...p, ownLand ? geoContains(ownLand, [p[1], p[2]]) : false]).sort((p, q) => q[5] - p[5])) { // this country's own first
     let xy = proj([lon, lat]);
-    if (!xy || topCount >= 7 || (!mine && (tier === 2 || topCount > 3)) || xy[0] < 8 || xy[0] > width - 8 || xy[1] < 8 || xy[1] > height - 8) continue;
+    if (!xy || topCount >= (chosen ? 7 : 4) || (!mine && (tier === 2 || topCount > 3)) || xy[0] < 8 || xy[0] > width - 8 || xy[1] < 8 || xy[1] > height - 8) continue;
     const seat = ([x, y]) => ({ id: `pk-${name}`, x0: x - 5, x1: x + 5, y0: y - 5, y1: y + 4 }), [px, py] = xy;
     if (tier < 2) xy = PEAK_STEPS.map(([a, b]) => [px + a, py + b]).find((q) => free(seat(q))) || xy; // a region's dot may be on top of it: step just aside
     const spot = seat(xy);
     if (!free(spot)) continue;
-    const high = `${m.toLocaleString('en-US')} m`, one = put(spot.id, xy, `${name} ${high}`, 12.2, 8, [0, 4]), t = one || put(spot.id, xy, name.length > 7 ? name : high, 12, 7, [0, 4, 9, 14], AROUND, 2); // on two lines where one is too long
+    const high = chosen ? ` ${m.toLocaleString('en-US')} m` : '', one = put(spot.id, xy, name + high, 12.2, 8, [0, 4]), t = one || (chosen && put(spot.id, xy, name.length > 7 ? name : high, 12, 7, [0, 4, 9, 14], AROUND, 2)); // on two lines where one is too long
     if (!t) continue;
-    placed.push(spot); topCount++; tops += peakMark(xy, t, one ? [`${name} ${high}`] : [name, high]);
+    placed.push(spot); topCount++; tops += peakMark(xy, t, one ? [name + high] : [name, high.trim()]);
   }
-  const svg = `<svg viewBox="0 0 ${width} ${height}" class="${chosen ? 'close' : ''}" role="group" aria-label="${esc(shortName(g.country))}, growing regions" xmlns="http://www.w3.org/2000/svg"><defs>${clips}</defs><rect class="sea" width="${width}" height="${height}"/>${land}${reliefImage(chosen && nearSrc ? { src: nearSrc, bounds: NEAR[g.slug] } : { src: reliefSrc, bounds: whole }, proj)}${spots}<path class="edges" d="${edges}"/>${tops}${cap}${marks}${squares}${drawPins(pins, PIN, (p) => `${p.bags.length} bag${p.bags.length > 1 ? 's' : ''} from ${esc(pinOf(p.bags[0]).where)}`)}</svg>`;
-  return { svg, pins, unnamed: (marks.match(/class="gr[ "]/g) || []).length - (marks.match(/gr-name/g) || []).length, nearest: (x, y) => { const m = nearest([x, y]); return m.d < 48 ? m.r.id : null; } };
+  const relief = reliefImage(!solo && nearSrc ? { src: nearSrc, bounds: NEAR[g.slug] } : { src: reliefSrc, bounds: whole }, proj);
+  const ground = solo ? `<g class="lifted">${land}</g><g clip-path="url(#gc0)">${relief}</g>${spots}<path class="coast" d="${edges}"/>` : `<rect class="sea" width="${width}" height="${height}"/>${land}${relief}${spots}<path class="edges" d="${edges}"/>`;
+  const svg = `<svg viewBox="0 0 ${width} ${height}" class="${solo ? 'solo' : 'close'}" style="--dot:${full}" role="group" aria-label="${esc(shortName(g.country))}, growing regions" xmlns="http://www.w3.org/2000/svg"><defs>${clips}</defs>${ground}${seas}${next}${tops}${cap}${marks}${squares}${dots}${scale}</svg>`;
+  return { svg, pins, named, unnamed: (marks.match(/class="gr[ "]/g) || []).length - (marks.match(/gr-name/g) || []).length, nearest: (x, y) => { const m = nearest([x, y]); return m.d < 48 && landAt(x, y) === g.country ? m.r.id : null; } };
 }
+const inRing = (ring, x, y) => { let on = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [a, b] = ring[i], [c, d] = ring[j]; if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) on = !on; } return on; };
 
 // ---------------------------------------------------------------- shops map
 // Pins on the same land as the bag maps: Natural Earth for the world, a region's own projection when zoomed in. No belt styling here: the point is where the shops are.

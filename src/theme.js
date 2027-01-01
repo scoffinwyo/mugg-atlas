@@ -11,6 +11,8 @@ const DARK = {
   // process is told apart by lightness in one warm neutral, never by hue: hues belong to the coffee regions
   process: [['Washed', '#fbe9e1'], ['Natural', '#c29da0'], ['Honey', '#8a6670']], other: '#472a34'
 };
+/** Growing areas, regions and bags on every country and region page. One orange for all countries, because yellow and pink mean acidity and body there. */
+export const GROWN_COLOR = '#e8744f';
 export const palette = () => DARK;
 
 /** The app no longer follows the phone's light setting; kept so callers need not change. */

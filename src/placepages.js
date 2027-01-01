@@ -16,7 +16,7 @@ export const PLACES = [{
   mapLabel: 'Relief map of Ethiopia. Yirgacheffe is in the southern highlands.',
   // UNESCO World Heritage list, no. 1641; harvest from importers' sheets; coffee heights are the middle 80% of the growing areas on the map
   about: 'Gedeo families grow coffee in the shade of tall native trees, beside enset, a banana-like plant that is their main food. UNESCO made this landscape a World Heritage Site in 2023.',
-  facts: [['Town Altitude', 'About 1,900 masl'], ['Coffee Altitude', 'Mostly 1,500 to 2,350 masl across Ethiopia'], ['Harvest', 'October to January']],
+  facts: [['Town Elevation', 'About 1,900 masl'], ['Coffee Elevation', 'Mostly 1,500 to 2,350 masl across Ethiopia'], ['Harvest', 'October to January']],
   photosTitle: 'From Tree to Cup',
   photos: [
     { src: picking, pos: '50% 30%', title: 'Picking', text: 'Ripe cherries are picked by hand, then sorted to pull out any that are under-ripe.', where: 'Ethiopia', by: 'USAID Africa Bureau', license: ['public domain'],

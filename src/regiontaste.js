@@ -30,7 +30,7 @@ const T = {
   'Vietnam': { 'dak-lak': 'dark chocolate, nuts, earth | 1 | 3', 'da-lat': 'toffee, chocolate, mild citrus | 2 | 2', 'gia-lai': '~dark chocolate, nuts, earth | 1 | 3', 'son-la': '~chocolate, toffee, mild citrus | 2 | 2' },
   'People\'s Republic of China': { puer: 'plum, caramel | 2 | 2', baoshan: 'florals, nuts | 2 | 2', lincang: 'complex, smooth | 3 | 2' }
 };
-export const BRIGHT = ['', 'Soft', 'Balanced', 'Bright'], BODY = ['', 'Light', 'Medium', 'Full'];
+export const BRIGHT = ['', 'Low', 'Medium', 'High'], BODY = ['', 'Light', 'Medium', 'Full'];
 /** { flavors: ['Jasmine', …], bright, body, wide }. `wide` means the notes describe the whole country. */
 export function tasteOf(country, id) {
   const t = T[country]?.[id];

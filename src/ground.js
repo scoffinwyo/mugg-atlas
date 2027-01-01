@@ -1,4 +1,4 @@
-// What a region's height, warmth, rain and soil mean, in plain words. Numbers come from regionclimate.js and regionfacts.js.
+// What a region's elevation, warmth, rain and soil mean, in plain words. Numbers come from regionclimate.js and regionfacts.js.
 import { CLIMATE } from './regionclimate.js';
 import { FACTS, bandFloor } from './regionfacts.js';
 import { GROW } from './growregions.js';
@@ -18,10 +18,10 @@ export const SOILS = {
 /** What this height usually does to the taste. Height counts for more near the equator, so it is judged by latitude. */
 function heightTaste(country, id) {
   const f = FACTS[country].get(id), at = GROW[country].regions.find((r) => r.id === id).at, [low, medium, high] = bandFloor(at[1]), mid = (f.lo + f.hi) / 2;
-  if (/^Mostly robusta/.test(f.grown)) return 'Low and warm. This suits robusta, which tastes stronger and more bitter.';
-  if (mid >= high) return 'High for its latitude. Cherries ripen slowly, so coffee is usually brighter and more complex.';
-  if (mid >= medium) return 'Mid height for its latitude. Usually sweet, with gentle brightness.';
-  return mid >= low ? 'Low for its latitude. Cherries ripen faster, so coffee is usually softer and nuttier.' : 'Very low for its latitude. Cherries ripen fast, so coffee is usually mild.';
+  if (/^Mostly robusta/.test(f.grown)) return 'Low elevation and warm. This suits robusta, which tastes stronger and more bitter.';
+  if (mid >= high) return 'High elevation for its latitude. Cherries ripen slowly, so coffee is usually higher in acidity and more complex.';
+  if (mid >= medium) return 'Mid elevation for its latitude. Usually sweet, with lower acidity.';
+  return mid >= low ? 'Low elevation for its latitude. Cherries ripen faster, so coffee is usually softer and nuttier.' : 'Very low elevation for its latitude. Cherries ripen fast, so coffee is usually mild.';
 }
 export function groundOf(country, id, picking) {
   const me = ALL.find((r) => r.country === country && r.id === id), others = ALL.length - 1, warmer = ALL.filter((r) => r.temp > me.temp).length, cooler = ALL.filter((r) => r.temp < me.temp).length, n = Math.max(warmer, cooler), share = Math.min(95, Math.round((n / others) * 20) * 5);
